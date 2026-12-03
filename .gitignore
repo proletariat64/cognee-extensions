@@ -1,0 +1,12 @@
+/.venv/
+/dist/
+/cognee/
+/yuque-cli/
+/deployment/
+/.code-review-graph/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.env
+**/.env.*
+**/*.egg-info/
