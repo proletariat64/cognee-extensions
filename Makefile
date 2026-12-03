@@ -1,12 +1,13 @@
 UV ?= uv
+DIST_DIR ?= dist
 export UV_LINK_MODE := hardlink
 export UV_NO_PYTHON_DOWNLOADS := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap doc-guard lint test check build release
+.PHONY: help bootstrap doc-guard lint test check build release publish
 
 help:
-	@echo "make bootstrap | doc-guard | check | release"
+	@echo "make bootstrap | doc-guard | check | test | release | publish"
 
 bootstrap:
 	$(UV) sync --all-packages --offline --python 3.12
@@ -24,6 +25,9 @@ test:
 check: doc-guard lint test
 
 build:
-	$(UV) build --all-packages --offline --out-dir dist
+	$(UV) build --all-packages --offline --out-dir "$(DIST_DIR)"
 
 release: check build
+
+publish:
+	$(UV) run --no-sync python scripts/publish.py

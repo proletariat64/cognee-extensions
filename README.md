@@ -23,10 +23,14 @@ packages. Populate missing dependencies explicitly with
 ```sh
 make bootstrap
 make doc-guard
+make test
 make check
 make release
+make publish
 ```
 
-Release builds local distributions in `dist/`. Publishing is a separate action.
+Release builds local distributions in `dist/`. Publish requires a clean checkout
+matching GitHub main, builds fresh artifacts, and creates a versioned GitHub Release
+with both packages and SHA-256 checksums.
 Keep deployment configuration, private source trees, and credentials outside
 the public repository.
