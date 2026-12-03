@@ -1,5 +1,5 @@
 UV ?= uv
-UV_OFFLINE ?= --offline
+BOOTSTRAP_OFFLINE ?= --offline
 DIST_DIR ?= dist
 export UV_LINK_MODE := hardlink
 export UV_NO_PYTHON_DOWNLOADS := 1
@@ -11,7 +11,7 @@ help:
 	@echo "make bootstrap | doc-guard | check | test | release | publish"
 
 bootstrap:
-	$(UV) sync --all-packages --locked $(UV_OFFLINE) --python 3.12
+	$(UV) sync --all-packages --locked $(BOOTSTRAP_OFFLINE) --python 3.12
 
 doc-guard:
 	$(UV) run --no-sync python scripts/doc_guard.py

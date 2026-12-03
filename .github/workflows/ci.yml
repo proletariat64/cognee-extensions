@@ -21,6 +21,6 @@ jobs:
           version: '0.11.7'
           enable-cache: true
       - name: Bootstrap
-        run: make bootstrap UV_OFFLINE=
+        run: make bootstrap BOOTSTRAP_OFFLINE=
       - name: Verify and build
         run: make release
