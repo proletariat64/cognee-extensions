@@ -1,5 +1,9 @@
 # Cognee Extensions
 
+[![CI](https://github.com/proletariat64/cognee-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/proletariat64/cognee-extensions/actions/workflows/ci.yml)
+
+Licensed under the [MIT License](LICENSE).
+
 Independent Python extensions for Cognee. This repository is at the initial
 scaffolding stage.
 

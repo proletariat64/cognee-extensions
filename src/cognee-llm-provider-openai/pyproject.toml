@@ -3,6 +3,8 @@ name = "cognee-llm-provider-openai"
 version = "0.1.0"
 description = "OpenAI OAuth provider extension for Cognee"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = []
 
