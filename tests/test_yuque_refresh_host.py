@@ -61,7 +61,7 @@ class FirstRefresh(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("dlt"), "requires the Cognee host")
 class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
-    async def test_staged_corpus_replays_without_fetch_and_replaces_edited_body(self):
+    async def test_staged_corpus_replays_replaces_and_removes_published_documents(self):
         from importlib import import_module
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -85,11 +85,13 @@ class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
 
         cli = CLI()
 
-        async def refresh():
+        async def refresh(present=True):
             doc = Document(
                 "18", "Review", "https://example.org/review", cli.published_at
             )
-            source = yuque_source(cli, [doc], "yuque_document_scope", lambda: None)
+            source = yuque_source(
+                cli, [doc] if present else [], "yuque_document_scope", lambda: None
+            )
             result = await ingest.ingest_dlt_source(
                 source,
                 "yuque_dataset",
@@ -97,6 +99,9 @@ class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
                 write_disposition="merge",
                 max_rows_per_table=0,
             )
+            # After removing the last document, its table must remain in the snapshot
+            # so Cognee can forget the orphan and retry a previous cleanup failure.
+            self.assertIn("yuque_document_scope", result.loaded_tables)
             return [(row.primary_key_value, row.row_data["content"]) for row in result]
 
         with TemporaryDirectory() as tmp:
@@ -134,3 +139,8 @@ class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
                 cli.published_at, cli.body = "2026-11-02", "Jade."
                 self.assertEqual(await refresh(), [("18", "Jade.")])
                 self.assertEqual(cli.fetched, 2)
+                self.assertEqual(await refresh(present=False), [])
+                self.assertEqual(await refresh(present=False), [])
+                self.assertEqual(cli.fetched, 2)
+                self.assertEqual(await refresh(), [("18", "Jade.")])
+                self.assertEqual(cli.fetched, 3)

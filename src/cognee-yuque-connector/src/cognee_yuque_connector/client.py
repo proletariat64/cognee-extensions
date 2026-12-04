@@ -68,6 +68,7 @@ class YuqueCLI:
     def repositories(self) -> list[Repository]:
         found = {}
         for scope in ("User", "Group"):
+            scope_ids = set()
             offset = 0
             while True:
                 rows = self.run(
@@ -86,6 +87,11 @@ class YuqueCLI:
                     break
                 for row in rows:
                     repo = Repository(str(row["id"]), row["name"], row["namespace"])
+                    if repo.id in scope_ids:
+                        raise YuqueError(
+                            "Yuque inventory repeated a repository. Retry Refresh."
+                        )
+                    scope_ids.add(repo.id)
                     found[repo.id] = repo
                 offset += len(rows)
         return list(found.values())

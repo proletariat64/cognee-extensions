@@ -104,6 +104,9 @@ def document_rows(
             "content": body,
             "_deleted": False,
         }
+    for doc_id in sorted(previous.keys() - current.keys()):
+        stats["deleted"] = stats.get("deleted", 0) + 1
+        yield {"id": doc_id, "_deleted": True}
     state["documents"] = current
 
 
