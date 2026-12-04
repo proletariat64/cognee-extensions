@@ -1,3 +1,29 @@
-# cognee-yuque-connector
+# Cognee Yuque connector
 
-Yuque dataset connector for Cognee. Package scaffold; implementation is pending.
+Connect Yuque from **Integrations** in a personal Cognee deployment. The backend uses its installed Yuque CLI and stores the connection and repository selection with Cognee. Authorize the CLI under the backend service account with `yuque --force whoami`.
+
+## Backend
+
+The host target is Cognee 1.6.11 at upstream commit `f63e43e4bc7df671ed3ca32a3dc4cdec616fb805` and Yuque CLI 1.0.27. Build the wheel with `make release` at the workspace root. In a derived backend image, install this wheel into Cognee's own environment, then point the existing ASGI command to `cognee_yuque_connector.asgi:app`. For the pinned Docker host these image steps preserve the upstream startup and migration flow:
+
+```dockerfile
+ARG BACKEND_IMAGE
+FROM ${BACKEND_IMAGE}
+COPY cognee_yuque_connector-*.whl /tmp/
+RUN /usr/local/bin/pip --python /app/.venv install --no-deps --no-index /tmp/cognee_yuque_connector-*.whl \
+ && grep -q 'cognee.api.client:app' /app/entrypoint.sh \
+ && sed -i 's/cognee.api.client:app/cognee_yuque_connector.asgi:app/g' /app/entrypoint.sh
+```
+
+Use a backend base image with the CLI installed. Maintain the existing persisted CLI authorization and Cognee storage mounts. Supply Cognee's normal persisted integration-credential keyring (`INTEGRATION_CREDENTIALS_KEYS` or `INTEGRATION_CREDENTIALS_KEY`). The CLI retains its own credentials. In personal, optional-authentication mode the default Cognee user owns the CLI. In authenticated deployments set `YUQUE_COGNEE_OWNER_ID` to the Cognee user UUID authorized to use that server-side session.
+
+## Frontend
+
+Install the wheel into a build environment and obtain the matching upstream `cognee-frontend` directory in a fresh build checkout. Apply the integration during the source build:
+
+```sh
+python -m cognee_yuque_connector.install_frontend ./cognee-frontend
+docker build -t cognee-ui-yuque ./cognee-frontend
+```
+
+Run the resulting frontend with its existing backend URL. Open **Integrations → Yuque**, connect, and save selected knowledge repositories. Editing a selection starts Cognee's native sync workflow. **Refresh** runs it again on demand. **Disconnect** releases the Cognee connection and retains the CLI session and existing dataset.
