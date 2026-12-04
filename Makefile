@@ -5,10 +5,10 @@ export UV_LINK_MODE := hardlink
 export UV_NO_PYTHON_DOWNLOADS := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap doc-guard lint test check build release publish
+.PHONY: help bootstrap doc-guard lint test check build release publish deploy
 
 help:
-	@echo "make bootstrap | doc-guard | check | test | release | publish"
+	@echo "make bootstrap | doc-guard | check | test | release | publish | deploy"
 
 bootstrap:
 	$(UV) sync --all-packages --locked $(BOOTSTRAP_OFFLINE) --python 3.12
@@ -32,3 +32,6 @@ release: check build
 
 publish:
 	$(UV) run --no-sync python scripts/publish.py
+
+deploy:
+	bash scripts/deploy.sh

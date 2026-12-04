@@ -36,3 +36,16 @@ Refresh inventories every selected repository before ingestion. Each published d
 After a complete inventory, Cognee forgets documents that have left the selected repositories. An incomplete listing marks Refresh as failed and preserves the prior knowledge. Retry Refresh once the source is available. Saving an empty selection withdraws all imported Yuque documents from that connection.
 
 Run the [deployed connector acceptance procedure](UAT.md) with a dedicated test repository.
+
+
+## Local deployment
+
+Run `make deploy` from the workspace root. The command builds the current Yuque wheel and the pinned upstream frontend, installs the integration into derived images, then updates the existing Compose project and waits for healthy services.
+
+Defaults are `deployment/compose.yaml` and `cognee/` in the workspace. Set `COGNEE_COMPOSE` and `COGNEE_SOURCE` to absolute paths for a separate worktree. Set `COGNEE_BACKEND_IMAGE` and `COGNEE_FRONTEND_IMAGE` to select existing compatible base images. The build uses local Node.js, npm, uv and Docker. For offline font builds, place the local Next.js font response cache at `fonts.cjs` beside the Compose file, or set `NEXT_FONT_GOOGLE_MOCKED_RESPONSES`.
+
+The Compose file must define `cognee` and `frontend` services with their existing persistence, authentication, health checks and ports. The command writes the deployed image pair to `compose.deploy.yaml` beside the Compose file. For later manual Compose operations include both files:
+
+```sh
+docker compose -f deployment/compose.yaml -f deployment/compose.deploy.yaml ps
+```

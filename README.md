@@ -31,6 +31,7 @@ make test
 make check
 make release
 make publish
+make deploy
 ```
 
 Release builds local distributions in `dist/`. Publish requires a clean checkout
@@ -38,3 +39,5 @@ matching GitHub main, builds fresh artifacts, and creates a versioned GitHub Rel
 with both packages and SHA-256 checksums.
 Keep deployment configuration, private source trees, and credentials outside
 the public repository.
+
+For local Docker deployment, see [the Yuque deployment procedure](src/cognee-yuque-connector/README.md).
