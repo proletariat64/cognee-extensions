@@ -72,7 +72,7 @@ export default function YuqueIntegrationCard() {
     }
     void update();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [revision]);
+  }, [opened, revision]);
 
   useEffect(() => {
     setProgress(undefined);
