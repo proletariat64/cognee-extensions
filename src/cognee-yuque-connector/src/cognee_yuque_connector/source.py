@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from .client import YuqueCLI, YuqueError
+from .subscriptions import document_filter
 
 
 @dataclass(frozen=True)
@@ -15,15 +16,19 @@ class Document:
 
 
 def discover(
-    cli: YuqueCLI, selected: list[str], check_active: Callable[[], None] | None = None
+    cli: YuqueCLI,
+    selected: list[str],
+    check_active: Callable[[], None] | None = None,
+    rules: dict | None = None,
 ) -> list[Document]:
-    """Finish the whole inventory before allowing any knowledge to change."""
+    """Finish the whole filtered inventory before allowing any knowledge to change."""
     if not selected:
         return []
     repositories = {repo.id: repo for repo in cli.repositories()}
     inventory = []
     seen_ids = set()
     for repo_id in selected:
+        include, exclude = document_filter(rules, repo_id)
         if repo_id not in repositories:
             raise YuqueError(
                 "A selected Yuque repository is unavailable. Check access and retry."
@@ -59,6 +64,10 @@ def discover(
                         "Missing publication information in Yuque inventory."
                     )
                 if item["published_at"] is None:
+                    continue
+                if (include is not None and doc_id not in include) or (
+                    doc_id in exclude
+                ):
                     continue
                 if not all(
                     isinstance(item.get(k), str) and item[k]
