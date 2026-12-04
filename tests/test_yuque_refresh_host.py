@@ -8,10 +8,13 @@ from importlib.util import find_spec
 class FirstRefresh(unittest.TestCase):
     def test_document_source_flows_through_cognee_document_ingestion(self):
         from cognee.tasks.ingestion import dlt_utils
+        from cognee_yuque_connector.client import YuqueCLI
         from cognee_yuque_connector.source import Document, yuque_source
 
-        class CLI:
+        class CLI(YuqueCLI):
             def run(self, *args):
+                if args == ("whoami",):
+                    return {"id": 1, "name": "Owner"}
                 return {
                     "id": 18,
                     "published_at": "2026-11-01",
@@ -21,7 +24,9 @@ class FirstRefresh(unittest.TestCase):
         documents = [
             Document("18", "设计稿", "https://example.org/design/review", "2026-11-01")
         ]
-        source = yuque_source(CLI(), documents, "yuque_test_scope", lambda: None)
+        source = yuque_source(
+            CLI(), documents, "yuque_test_scope", lambda: None, account_id="1"
+        )
         self.assertEqual(getattr(source, dlt_utils.DOCUMENT_SOURCE_ATTR), "yuque")
         self.assertEqual(
             getattr(source, dlt_utils.PIPELINE_SCOPE_ATTR), "yuque_test_scope"
@@ -69,18 +74,25 @@ class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import patch
 
         import dlt
+        from cognee_yuque_connector.client import YuqueCLI
         from cognee_yuque_connector.source import Document, yuque_source
 
         ingest = import_module("cognee.tasks.ingestion.ingest_dlt_source")
         factory = dlt.pipeline
 
-        class CLI:
+        class CLI(YuqueCLI):
             fetched = 0
+            account = 1
+            switch_after_fetch = False
             published_at = "2026-11-01"
             body = "Cobalt."
 
             def run(self, *args):
+                if args == ("whoami",):
+                    return {"id": self.account, "name": "Fixture user"}
                 self.fetched += 1
+                if self.switch_after_fetch:
+                    self.account = 2
                 return {"id": 18, "published_at": self.published_at, "body": self.body}
 
         cli = CLI()
@@ -90,7 +102,11 @@ class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
                 "18", "Review", "https://example.org/review", cli.published_at
             )
             source = yuque_source(
-                cli, [doc] if present else [], "yuque_document_scope", lambda: None
+                cli,
+                [doc] if present else [],
+                "yuque_document_scope",
+                lambda: None,
+                account_id="1",
             )
             result = await ingest.ingest_dlt_source(
                 source,
@@ -136,11 +152,21 @@ class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await refresh(), [("18", "Cobalt.")])
                 self.assertEqual(await refresh(), [("18", "Cobalt.")])
                 self.assertEqual(cli.fetched, 1)
+                cli.published_at, cli.body = "2026-11-02", "Other account body."
+                cli.switch_after_fetch = True
+                with self.assertRaisesRegex(
+                    Exception, "active Yuque CLI account changed"
+                ):
+                    await refresh()
+                cli.account, cli.switch_after_fetch = 1, False
+                cli.published_at = "2026-11-01"
+                self.assertEqual(await refresh(), [("18", "Cobalt.")])
+                self.assertEqual(cli.fetched, 2)
                 cli.published_at, cli.body = "2026-11-02", "Jade."
                 self.assertEqual(await refresh(), [("18", "Jade.")])
-                self.assertEqual(cli.fetched, 2)
-                self.assertEqual(await refresh(present=False), [])
-                self.assertEqual(await refresh(present=False), [])
-                self.assertEqual(cli.fetched, 2)
-                self.assertEqual(await refresh(), [("18", "Jade.")])
                 self.assertEqual(cli.fetched, 3)
+                self.assertEqual(await refresh(present=False), [])
+                self.assertEqual(await refresh(present=False), [])
+                self.assertEqual(cli.fetched, 3)
+                self.assertEqual(await refresh(), [("18", "Jade.")])
+                self.assertEqual(cli.fetched, 4)

@@ -26,3 +26,9 @@ class HostConnection(unittest.TestCase):
         with patch.dict(os.environ, {"YUQUE_COGNEE_OWNER_ID": str(uuid4())}):
             response = self.api.post("/api/v1/integrations/yuque/connect")
         self.assertEqual(response.status_code, 403)
+
+    def test_invalid_owner_setting_has_actionable_status(self):
+        with patch.dict(os.environ, {"YUQUE_COGNEE_OWNER_ID": "malformed"}):
+            response = self.api.post("/api/v1/integrations/yuque/connect")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Cognee user UUID", response.json()["detail"])

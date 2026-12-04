@@ -13,21 +13,23 @@ def main():
     parser.add_argument("frontend", type=Path)
     root = parser.parse_args().frontend
     target = root / CARD
+    if not target.parent.is_dir():
+        parser.error("The Cognee frontend integration components directory is missing.")
     if target.exists():
         parser.error("Start with a fresh Cognee frontend build directory.")
-    subprocess.run(
-        [
-            "patch",
-            "--batch",
-            "--forward",
-            "-p1",
-            "-i",
-            str(ASSETS / "integrations.patch"),
-        ],
-        cwd=root,
-        check=True,
-    )
-    target.write_bytes((ASSETS / CARD.name).read_bytes())
+    card = (ASSETS / CARD.name).read_bytes()
+    patch = [
+        "patch",
+        "--batch",
+        "--forward",
+        "--fuzz=0",
+        "-p1",
+        "-i",
+        str(ASSETS / "integrations.patch"),
+    ]
+    subprocess.run([*patch, "--dry-run"], cwd=root, check=True)
+    subprocess.run(patch, cwd=root, check=True)
+    target.write_bytes(card)
 
 
 if __name__ == "__main__":

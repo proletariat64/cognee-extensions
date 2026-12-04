@@ -26,6 +26,14 @@ For API inspection, read `GET /api/v1/integrations/yuque/connection` to obtain t
 
 POST this body to `/api/v1/search`. Confirm the selected chunk in `objects_result` has the source `document_title` and `document_url`, its evidence identifies the stored data row and the answer contains the clickable citation. Use `CHUNKS_LEXICAL` for a low-cost exact-fact check. For a fully emptied dataset, Cognee can return an empty-data error.
 
+## Browser recovery checks
+
+Sign in to the deployed UI. Use Playwright request routing for `**/api/v1/integrations/yuque/**` in one browser context. Return a connected fixture account from `GET connection` with `connected: true`, `providerAccountId: "fixture"` and `accountLabel: "Fixture"`. Open **Manage Yuque**. Capture mutation requests in the browser route handler.
+
+1. Return `syncStatus: "degraded"` on the connection, `{"resources":[],"selected":[]}` on the repository list, and a latest progress record with state `failed` and phase `finalizing`. Click **Refresh**. Verify exactly one POST to `sync?account_id=fixture`. Return `{"accepted":true}` and verify **Refresh requested.**
+2. Return a healthy connection and HTTP 502 from `GET sync/progress` and the first `GET resources`. Verify the card shows **Connected** and the dialog reports both failures. Click **Retry repository list**. Return one unchecked fixture repository and verify it appears in the same dialog.
+3. Select the fixture repository and hold the `PUT resources` response. Press Escape while the request is pending. Verify the dialog stays open. Complete the PUT with the selected ID. Verify the box stays checked and **Save selection** becomes disabled.
+
 ## Verified implementation evidence
 
 For connector revision `282335b`, the installed Cognee 1.6.11 host tests exercised the actual SQLite DLT merge path. Consecutive scans staged the original row, replayed it with zero additional body fetches, and replaced it with the edited body under the same source ID. The host formatter rendered the Yuque title and URL for selected citation evidence. A dedicated authorized Yuque CLI read verified a stable source ID, advancing publication time and the new Markdown after a published edit. These checks cover the component boundaries. Record the installed frontend-to-retrieval run separately in [the acceptance ticket](https://github.com/proletariat64/cognee-extensions/issues/13).

@@ -39,7 +39,12 @@ SELECTION_KEY = "selected_repositories"
 async def _require_owner(user_id: UUID):
     configured = os.environ.get("YUQUE_COGNEE_OWNER_ID")
     if configured:
-        owner = UUID(configured)
+        try:
+            owner = UUID(configured)
+        except ValueError as error:
+            raise HTTPException(
+                503, "YUQUE_COGNEE_OWNER_ID must be a valid Cognee user UUID."
+            ) from error
     elif REQUIRE_AUTHENTICATION:
         raise HTTPException(
             503, "Set YUQUE_COGNEE_OWNER_ID to the Cognee user who owns this CLI."
@@ -55,16 +60,16 @@ async def connection_client(credential) -> YuqueCLI:
     await _require_owner(credential.user_id)
     require_outbound_http(PROVIDER)
     cli = YuqueCLI()
+    await _check_account(cli, credential)
+    return cli
+
+
+async def _check_account(cli, credential):
     try:
-        identity = await asyncio.to_thread(cli.identity)
-        if identity.id != credential.provider_account_id:
-            raise AuthorizationRequired(
-                "The active Yuque CLI account changed. Reconnect Yuque."
-            )
+        await asyncio.to_thread(cli.require_account, credential.provider_account_id)
     except AuthorizationRequired:
         await revoke_credential_if_current(credential)
         raise
-    return cli
 
 
 class YuqueIntegration(OAuthIntegration):
@@ -103,6 +108,7 @@ class YuqueIntegration(OAuthIntegration):
         inventory = await asyncio.to_thread(
             discover, cli, selection, ingestion.extraction_checkpoint(credential)
         )
+        await _check_account(cli, credential)
         await ingestion.sync_scopes(
             PROVIDER,
             credential,
@@ -110,7 +116,11 @@ class YuqueIntegration(OAuthIntegration):
             scopes=["documents"],
             dataset_name=self.dataset_name(credential),
             make_source=lambda scope, name, check_active: yuque_source(
-                cli, inventory, name, check_active
+                cli,
+                inventory,
+                name,
+                check_active,
+                account_id=credential.provider_account_id,
             ),
         )
         return ("degraded" if counts["failed"] else "ok"), counts
@@ -119,6 +129,7 @@ class YuqueIntegration(OAuthIntegration):
         refuse_parent(PROVIDER, parent)
         cli = await connection_client(credential)
         repos = await asyncio.to_thread(cli.repositories)
+        await _check_account(cli, credential)
         metadata = credential.provider_metadata or {}
         resources = [
             {"id": repo.id, "name": repo.name, "description": repo.namespace}

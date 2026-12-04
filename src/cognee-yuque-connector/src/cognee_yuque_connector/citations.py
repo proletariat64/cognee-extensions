@@ -10,7 +10,10 @@ def citation_name(payload: dict | None, stored_name: str) -> str:
     title, url = payload.get("document_title"), payload.get("document_url")
     if not isinstance(title, str) or not isinstance(url, str):
         return stored_name
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return stored_name
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         return stored_name
     title = re.sub(r"([\\\[\]`*_<>])", r"\\\1", " ".join(title.split()))

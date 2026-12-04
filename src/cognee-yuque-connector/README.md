@@ -18,6 +18,8 @@ RUN /usr/local/bin/pip --python /app/.venv install --no-deps --no-index /tmp/cog
 
 Use a backend base image with the CLI installed. Maintain the existing persisted CLI authorization and Cognee storage mounts. Supply Cognee's normal persisted integration-credential keyring (`INTEGRATION_CREDENTIALS_KEYS` or `INTEGRATION_CREDENTIALS_KEY`). The CLI retains its own credentials. In personal, optional-authentication mode the default Cognee user owns the CLI. In authenticated deployments set `YUQUE_COGNEE_OWNER_ID` to the Cognee user UUID authorized to use that server-side session.
 
+Complete CLI account changes between sync runs. Refresh checks the active account before reading, after discovery and before committing extracted rows.
+
 ## Frontend
 
 Install the wheel into a build environment and obtain the matching upstream `cognee-frontend` directory in a fresh build checkout. Apply the integration during the source build:

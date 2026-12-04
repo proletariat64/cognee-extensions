@@ -63,7 +63,22 @@ class YuqueCLI:
 
     def identity(self) -> Identity:
         user = self.run("whoami")
-        return Identity(str(user["id"]), user.get("name") or user["login"])
+        if (
+            not isinstance(user, dict)
+            or type(user.get("id")) is not int
+            or user["id"] <= 0
+        ):
+            raise YuqueError("Expected a valid account ID from the Yuque CLI.")
+        for label in (user.get("name"), user.get("login")):
+            if isinstance(label, str) and label.strip():
+                return Identity(str(user["id"]), label)
+        raise YuqueError("Expected an account name or login from the Yuque CLI.")
+
+    def require_account(self, account_id: str) -> None:
+        if self.identity().id != account_id:
+            raise AuthorizationRequired(
+                "The active Yuque CLI account changed. Reconnect Yuque."
+            )
 
     def repositories(self) -> list[Repository]:
         found = {}
@@ -86,6 +101,18 @@ class YuqueCLI:
                 if not rows:
                     break
                 for row in rows:
+                    if (
+                        not isinstance(row, dict)
+                        or type(row.get("id")) is not int
+                        or row["id"] <= 0
+                        or not all(
+                            isinstance(row.get(key), str) and row[key].strip()
+                            for key in ("name", "namespace")
+                        )
+                    ):
+                        raise YuqueError(
+                            "Expected a repository ID, name and namespace from the Yuque CLI."
+                        )
                     repo = Repository(str(row["id"]), row["name"], row["namespace"])
                     if repo.id in scope_ids:
                         raise YuqueError(

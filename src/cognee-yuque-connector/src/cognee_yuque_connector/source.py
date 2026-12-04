@@ -110,7 +110,7 @@ def document_rows(
     state["documents"] = current
 
 
-def yuque_source(cli, inventory, resource_name, check_active):
+def yuque_source(cli, inventory, resource_name, check_active, *, account_id: str):
     """Build a native merge resource for the connection's complete published inventory."""
     import dlt
     from cognee.tasks.ingestion import dlt_utils
@@ -128,6 +128,10 @@ def yuque_source(cli, inventory, resource_name, check_active):
         yield from dlt_utils.guarded_rows(
             document_rows(cli, inventory, state, stats), check_active
         )
+
+        # An exception raised before DLT finishes extraction discards the staged
+        # rows, tombstones and cursor together.
+        cli.require_account(account_id)
 
     resource = documents()
     setattr(resource, dlt_utils.DOCUMENT_SOURCE_ATTR, "yuque")

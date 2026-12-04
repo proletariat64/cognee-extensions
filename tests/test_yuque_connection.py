@@ -57,3 +57,38 @@ def test_noninteractive_cli_auth_prompt_returns_action_and_keeps_url_private(
     with pytest.raises(AuthorizationRequired, match="yuque --force whoami") as error:
         YuqueCLI().identity()
     assert "private-device-url" not in str(error.value)
+
+
+def test_malformed_success_payloads_raise_source_errors(tmp_path):
+    import json
+
+    import pytest
+    from cognee_yuque_connector.client import YuqueError
+
+    cli = tmp_path / "yuque"
+    client = YuqueCLI(str(cli))
+    for read, payload in (
+        (client.identity, [{"id": 1}]),
+        (client.identity, {"id": None, "name": "Fixture"}),
+        (client.identity, {"id": 1, "name": " "}),
+        (client.repositories, [{"id": 1, "name": "Fixture", "namespace": None}]),
+        (
+            client.repositories,
+            [{"id": False, "name": "Fixture", "namespace": "user/book"}],
+        ),
+    ):
+        cli.write_text(f"#!{sys.executable}\nprint({json.dumps(payload)!r})")
+        cli.chmod(0o755)
+        with pytest.raises(YuqueError, match="Yuque CLI"):
+            read()
+
+
+def test_malformed_citation_url_preserves_the_stored_name():
+    from cognee_yuque_connector.citations import citation_name
+
+    chunk = {
+        "yuque_document": True,
+        "document_title": "Design",
+        "document_url": "https://[bad",
+    }
+    assert citation_name(chunk, "Published design") == "Published design"
