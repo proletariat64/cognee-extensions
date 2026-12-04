@@ -32,3 +32,5 @@ Run the resulting frontend with its existing backend URL. Open **Integrations â†
 Refresh inventories every selected repository before ingestion. Each published document keeps its Yuque ID, title and URL. Refresh compares its publication time, title and source URL with the last successfully staged inventory. Unchanged documents reuse their staged bodies; edits load Markdown again and replace the previous representation under the same source ID. Cognee builds the dataset through its native remember workflow using the configured model limits. The backend build step renders selected Yuque evidence as clickable source links in normal RAG and hybrid answers.
 
 After a complete inventory, Cognee forgets documents that have left the selected repositories. An incomplete listing marks Refresh as failed and preserves the prior knowledge. Retry Refresh once the source is available. Saving an empty selection withdraws all imported Yuque documents from that connection.
+
+Run the [deployed connector acceptance procedure](UAT.md) with a dedicated test repository.
