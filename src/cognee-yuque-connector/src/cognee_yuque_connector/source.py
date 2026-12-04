@@ -39,7 +39,7 @@ def discover(
                 "--offset",
                 str(offset),
                 "--limit",
-                "100",
+                "20",
             )
             if not isinstance(page, list):
                 raise YuqueError("Expected a document list from Yuque.")

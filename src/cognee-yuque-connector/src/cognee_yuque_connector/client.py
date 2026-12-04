@@ -94,7 +94,7 @@ class YuqueCLI:
                     "--offset",
                     str(offset),
                     "--limit",
-                    "100",
+                    "20",
                 )
                 if not isinstance(rows, list):
                     raise YuqueError("Expected a repository list from Yuque.")
