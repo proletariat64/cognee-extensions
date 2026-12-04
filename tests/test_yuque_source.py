@@ -24,11 +24,15 @@ def test_refresh_ingests_published_last_page_with_its_source_link():
                 ]
                 return pages[offset] if offset < len(pages) else []
             assert args == ("show", "doc", "--id", "12", "--format", "md")
-            return {"id": 12, "body": "The chosen route is cobalt."}
+            return {
+                "id": 12,
+                "published_at": "2026-12-01",
+                "body": "The chosen route is cobalt.",
+            }
 
     client = Source()
     inventory = discover(client, ["7"])
-    assert list(document_rows(client, inventory)) == [
+    assert list(document_rows(client, inventory, {}, {})) == [
         {
             "id": "12",
             "title": "Latest design",

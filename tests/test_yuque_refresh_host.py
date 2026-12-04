@@ -12,7 +12,11 @@ class FirstRefresh(unittest.TestCase):
 
         class CLI:
             def run(self, *args):
-                return {"id": 18, "body": "This milestone is on Friday."}
+                return {
+                    "id": 18,
+                    "published_at": "2026-11-01",
+                    "body": "This milestone is on Friday.",
+                }
 
         documents = [
             Document("18", "设计稿", "https://example.org/design/review", "2026-11-01")
@@ -53,3 +57,80 @@ class FirstRefresh(unittest.TestCase):
         self.assertIn("data_id: source, chunk_id: chunk", evidence)
         chunk.pop("yuque_document")
         self.assertIn("text_12.txt", format_chunk_references([chunk], answer="Cobalt"))
+
+
+@unittest.skipUnless(find_spec("dlt"), "requires the Cognee host")
+class IncrementalRefresh(unittest.IsolatedAsyncioTestCase):
+    async def test_staged_corpus_replays_without_fetch_and_replaces_edited_body(self):
+        from importlib import import_module
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import dlt
+        from cognee_yuque_connector.source import Document, yuque_source
+
+        ingest = import_module("cognee.tasks.ingestion.ingest_dlt_source")
+        factory = dlt.pipeline
+
+        class CLI:
+            fetched = 0
+            published_at = "2026-11-01"
+            body = "Cobalt."
+
+            def run(self, *args):
+                self.fetched += 1
+                return {"id": 18, "published_at": self.published_at, "body": self.body}
+
+        cli = CLI()
+
+        async def refresh():
+            doc = Document(
+                "18", "Review", "https://example.org/review", cli.published_at
+            )
+            source = yuque_source(cli, [doc], "yuque_document_scope", lambda: None)
+            result = await ingest.ingest_dlt_source(
+                source,
+                "yuque_dataset",
+                primary_key="id",
+                write_disposition="merge",
+                max_rows_per_table=0,
+            )
+            return [(row.primary_key_value, row.row_data["content"]) for row in result]
+
+        with TemporaryDirectory() as tmp:
+            config = SimpleNamespace(
+                db_provider="sqlite",
+                db_path=tmp,
+                db_host="",
+                db_port=0,
+                db_username="",
+                db_password="",
+            )
+            with (
+                patch.object(ingest, "get_relational_config", return_value=config),
+                patch.object(
+                    ingest,
+                    "get_dlt_destination",
+                    lambda dlt_db_name: dlt.destinations.sqlalchemy(
+                        credentials={
+                            "database": str(Path(tmp) / dlt_db_name),
+                            "drivername": "sqlite",
+                        }
+                    ),
+                ),
+                patch.object(
+                    dlt,
+                    "pipeline",
+                    lambda **kwargs: factory(
+                        pipelines_dir=str(Path(tmp) / "pipelines"), **kwargs
+                    ),
+                ),
+            ):
+                self.assertEqual(await refresh(), [("18", "Cobalt.")])
+                self.assertEqual(await refresh(), [("18", "Cobalt.")])
+                self.assertEqual(cli.fetched, 1)
+                cli.published_at, cli.body = "2026-11-02", "Jade."
+                self.assertEqual(await refresh(), [("18", "Jade.")])
+                self.assertEqual(cli.fetched, 2)

@@ -1,6 +1,6 @@
 """Read published documents in the repositories selected for a connection."""
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from .client import YuqueCLI, YuqueError
@@ -74,11 +74,26 @@ def discover(
     return inventory
 
 
-def document_rows(cli: YuqueCLI, inventory: Iterable[Document]) -> Iterator[dict]:
+def document_rows(
+    cli: YuqueCLI, inventory: list[Document], state: dict, stats: dict[str, int]
+) -> Iterator[dict]:
+    previous = state.get("documents", {})
+    current = {}
     for doc in inventory:
+        signature = {
+            "published_at": doc.published_at,
+            "title": doc.title,
+            "url": doc.url,
+        }
+        current[doc.id] = signature
+        if previous.get(doc.id) == signature:
+            stats["skipped"] = stats.get("skipped", 0) + 1
+            continue
         detail = cli.run("show", "doc", "--id", doc.id, "--format", "md")
         if not isinstance(detail, dict) or str(detail.get("id")) != doc.id:
             raise YuqueError("Yuque returned a different document. Retry Refresh.")
+        if detail.get("published_at") != doc.published_at:
+            raise YuqueError("Yuque publication changed during sync. Retry Refresh.")
         body = detail.get("body")
         if not isinstance(body, str):
             raise YuqueError("Yuque did not return the published Markdown body.")
@@ -89,6 +104,7 @@ def document_rows(cli: YuqueCLI, inventory: Iterable[Document]) -> Iterator[dict
             "content": body,
             "_deleted": False,
         }
+    state["documents"] = current
 
 
 def yuque_source(cli, inventory, resource_name, check_active):
@@ -105,7 +121,10 @@ def yuque_source(cli, inventory, resource_name, check_active):
         columns={"_deleted": {"data_type": "bool", "hard_delete": True}},
     )
     def documents():
-        yield from dlt_utils.guarded_rows(document_rows(cli, inventory), check_active)
+        state = dlt.current.resource_state()
+        yield from dlt_utils.guarded_rows(
+            document_rows(cli, inventory, state, stats), check_active
+        )
 
     resource = documents()
     setattr(resource, dlt_utils.DOCUMENT_SOURCE_ATTR, "yuque")
