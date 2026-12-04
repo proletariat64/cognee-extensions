@@ -14,7 +14,7 @@ def test_connection_lists_personal_and_team_repositories_across_pages(tmp_path):
         "    result = {'id': 19, 'name': 'Test author'}\n"
         "else:\n"
         "    _, _, _, scope, _, offset, _, limit = args\n"
-        "    assert int(limit) > 0\n"
+        "    assert 0 < int(limit) <= 30\n"
         "    rows = {'User': [(1, 'Design')], 'Group': [(1, 'Design'), (2, 'Team')]}\n"
         "    result = [{'id': n, 'name': name, 'namespace': 'owner/' + name.lower()}\n"
         "              for n, name in rows[scope][int(offset):int(offset)+1]]\n"
