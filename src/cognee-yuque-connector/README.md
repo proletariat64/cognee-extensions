@@ -11,6 +11,7 @@ ARG BACKEND_IMAGE
 FROM ${BACKEND_IMAGE}
 COPY cognee_yuque_connector-*.whl /tmp/
 RUN /usr/local/bin/pip --python /app/.venv install --no-deps --no-index /tmp/cognee_yuque_connector-*.whl \
+ && /app/.venv/bin/python -m cognee_yuque_connector.install_backend /app \
  && grep -q 'cognee.api.client:app' /app/entrypoint.sh \
  && sed -i 's/cognee.api.client:app/cognee_yuque_connector.asgi:app/g' /app/entrypoint.sh
 ```
@@ -27,3 +28,5 @@ docker build -t cognee-ui-yuque ./cognee-frontend
 ```
 
 Run the resulting frontend with its existing backend URL. Open **Integrations → Yuque**, connect, and save selected knowledge repositories. Editing a selection starts Cognee's native sync workflow. **Refresh** runs it again on demand. **Disconnect** releases the Cognee connection and retains the CLI session and existing dataset.
+
+Refresh inventories every selected repository before ingestion. Each published document keeps its Yuque ID, title and URL. Cognee builds the dataset through its native remember workflow using the configured model limits. The backend build step renders selected Yuque evidence as clickable source links in normal RAG and hybrid answers.

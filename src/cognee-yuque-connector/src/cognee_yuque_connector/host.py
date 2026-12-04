@@ -30,6 +30,7 @@ from cognee.modules.users.models import User
 from fastapi import Depends, FastAPI, HTTPException
 
 from .client import AuthorizationRequired, YuqueCLI, YuqueError
+from .source import discover, yuque_source
 
 PROVIDER = "yuque"
 SELECTION_KEY = "selected_repositories"
@@ -89,6 +90,31 @@ class YuqueIntegration(OAuthIntegration):
             PROVIDER, "", str(credential.provider_account_id)
         )
 
+    async def sync_now(self, credential):
+        await ingestion.run_sync(PROVIDER, credential, self._sync_source)
+
+    async def _sync_source(self, credential, counts):
+        cli = await connection_client(credential)
+        selection = (credential.provider_metadata or {}).get(SELECTION_KEY)
+        if not isinstance(selection, list) or not all(
+            isinstance(item, str) for item in selection
+        ):
+            raise YuqueError("Invalid Yuque repository selection.")
+        inventory = await asyncio.to_thread(
+            discover, cli, selection, ingestion.extraction_checkpoint(credential)
+        )
+        await ingestion.sync_scopes(
+            PROVIDER,
+            credential,
+            counts,
+            scopes=["documents"],
+            dataset_name=self.dataset_name(credential),
+            make_source=lambda scope, name, check_active: yuque_source(
+                cli, inventory, name, check_active
+            ),
+        )
+        return ("degraded" if counts["failed"] else "ok"), counts
+
     async def list_resources(self, credential, *, parent=None):
         refuse_parent(PROVIDER, parent)
         cli = await connection_client(credential)
@@ -133,6 +159,12 @@ class YuqueIntegration(OAuthIntegration):
 
 
 def install(app: FastAPI) -> None:
+    # Cognee 1.6.11 resolves sync_scopes' cursor prefix through its host provider table.
+    ingestion._PROVIDERS[PROVIDER] = ingestion._Provider(
+        prefix="yuque",
+        source_module=yuque_source.__module__,
+        source_name=yuque_source.__name__,
+    )
     use_integration(YuqueIntegration())
 
     @app.post("/api/v1/integrations/yuque/connect", tags=["integrations"])
