@@ -1,12 +1,15 @@
 """Native Cognee DLT materialization for a selected relation and date range."""
 
 import asyncio
-from datetime import date
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from uuid import UUID
 
 import cognee
 import dlt
+from cognee.modules.data.methods.get_dataset_data import get_dataset_data
+from cognee.modules.data.methods.publish_updated_data import COGNIFY_PIPELINE_NAME
+from cognee.modules.pipelines.models.DataItemStatus import is_item_stamped
 from cognee.tasks.ingestion.dlt_utils import SOURCE_LABEL_ATTR
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -22,9 +25,9 @@ class BuildRequest(BaseModel):
     end: date
 
 
-def series_name(selection: Selection, request: BuildRequest) -> str:
+def series_name(selection: Selection, relation: str, event_column: str) -> str:
     """Stable native source identity for a daily metric over a relation."""
-    identity = f"{selection.dataset_id}:{request.relation}:{request.event_column}"
+    identity = f"{selection.dataset_id}:{relation}:{event_column}"
     return f"duckdb_daily_{sha256(identity.encode()).hexdigest()[:32]}"
 
 
@@ -46,9 +49,9 @@ async def build_daily_counts(
         request.start,
         request.end,
     )
-    name = series_name(selection, request)
+    name = series_name(selection, request.relation, request.event_column)
 
-    @dlt.resource(name=name, primary_key="period", write_disposition="replace")
+    @dlt.resource(name=name, primary_key="period", write_disposition="merge")
     def daily():
         for period, count in rows:
             yield {
@@ -69,7 +72,7 @@ async def build_daily_counts(
         user=user,
         dlt_config={
             "primary_key": "period",
-            "write_disposition": "replace",
+            "write_disposition": "merge",
             "temporal_columns": {name: ["period"]},
             "column_value_columns": {
                 name: ["source_relation", "event_column", "metric"]
@@ -84,7 +87,14 @@ async def build_daily_counts(
     run = built[selection.dataset_id]
     if run.status != "PipelineRunCompleted" or run.after_run_error:
         raise HTTPException(502, f"DuckDB graph build failed: {run.status}")
-    return {"status": "completed", "facts": len(rows), "series": name}
+    return {
+        "status": "completed",
+        "facts": len(rows),
+        "series": name,
+        "start": request.start,
+        "end": request.end,
+        "refreshed_at": datetime.now(UTC),
+    }
 
 
 def install(app: FastAPI) -> None:
@@ -100,6 +110,37 @@ def install(app: FastAPI) -> None:
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
         return {"columns": columns}
+
+    @app.get(path + "/status", tags=["datasets"])
+    async def status(
+        dataset_id: UUID, relation: str, event_column: str, user: CurrentUser
+    ):
+        selection = await selected_relation(user, dataset_id, relation)
+        name = series_name(selection, relation, event_column)
+        for item in await get_dataset_data(selection.dataset_id):
+            metadata = item.system_metadata or {}
+            if (
+                metadata.get("source") == "dlt_source"
+                and metadata.get("source_name") == name
+            ):
+                ready = is_item_stamped(
+                    item, COGNIFY_PIPELINE_NAME, selection.dataset_id
+                )
+                imported_at = item.updated_at or item.created_at
+                if imported_at.tzinfo is None:
+                    imported_at = imported_at.replace(tzinfo=UTC)
+                return {
+                    "status": "ready" if ready else "pending",
+                    "series": name,
+                    "facts": metadata["row_count"] if ready else None,
+                    "imported_at": imported_at if ready else None,
+                }
+        return {
+            "status": "not_built",
+            "series": name,
+            "facts": None,
+            "imported_at": None,
+        }
 
     @app.post(path, tags=["datasets"])
     async def build(dataset_id: UUID, request: BuildRequest, user: CurrentUser):
