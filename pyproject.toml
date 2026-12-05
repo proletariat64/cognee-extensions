@@ -14,7 +14,7 @@ package = false
 link-mode = "hardlink"
 
 [tool.uv.workspace]
-members = ["src/cognee-yuque-connector", "src/cognee-llm-provider-openai"]
+members = ["src/cognee-yuque-connector", "src/cognee-llm-provider-openai", "src/cognee-duckdb-adapter"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
