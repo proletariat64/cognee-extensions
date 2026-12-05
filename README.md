@@ -4,8 +4,10 @@
 
 Licensed under the [MIT License](LICENSE).
 
-Independent Python extensions for Cognee. This repository is at the initial
-scaffolding stage.
+Independent Python extensions for Cognee. The Yuque connector supports native
+repository subscriptions, incremental synchronization, document-level filters,
+and citations to the current published source. The OpenAI OAuth provider is
+currently a package scaffold.
 
 ## Repository layout
 
@@ -40,4 +42,26 @@ with both packages and SHA-256 checksums.
 Keep deployment configuration, private source trees, and credentials outside
 the public repository.
 
-For local Docker deployment, see [the Yuque deployment procedure](src/cognee-yuque-connector/README.md).
+## Yuque connector
+
+Run `make deploy` to build and install the extension in an existing local Cognee
+Compose project and wait for both services to become healthy. See the
+[connector setup and deployment guide](src/cognee-yuque-connector/README.md).
+
+Connect Yuque in Integrations and select repositories. For a bounded subscription,
+prepare a private TOML file with one entry per book:
+
+```toml
+[[subscriptions]]
+id = "example"
+book_id = "123"
+include = ["456", "789"]
+exclude = ["789"]
+```
+
+Import the file into the connected backend before selecting additional repositories
+or refreshing existing ones. Include is applied first and exclude takes precedence.
+An omitted or empty include admits every published document in that book. The
+rules persist on the connection, and the next successful Refresh reconciles
+removed documents. See the [document filter instructions](src/cognee-yuque-connector/README.md)
+for the import command and the [acceptance procedure](src/cognee-yuque-connector/UAT.md).
