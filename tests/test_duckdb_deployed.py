@@ -4,6 +4,7 @@ import json
 import os
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 import pytest
 
@@ -24,7 +25,8 @@ def call(path, method="GET", body=None):
     )
     try:
         with urlopen(request, timeout=30) as response:
-            return response.status, json.load(response)
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else None
     except HTTPError as error:
         return error.code, json.load(error)
 
@@ -45,6 +47,7 @@ def test_select_reopen_and_revise_dataset():
     dataset_id = saved["dataset_id"]
     path = f"/datasets/{dataset_id}/duckdb"
     assert call(path)[1]["selected"] == ["main.payments"]
+    assert dataset_id in call("/integrations/duckdb/saved-datasets")[1]["dataset_ids"]
     assert (
         call(path, "PUT", {"tables": ["main.history"]})[1]["dataset_id"] == dataset_id
     )
@@ -52,3 +55,18 @@ def test_select_reopen_and_revise_dataset():
     assert call(path, "PUT", {"tables": ["main.unknown"]})[0] == 422
     assert call(f"/datasets/{dataset_id}/data")[1] == []
     assert sum(d["id"] == dataset_id for d in call("/datasets/")[1]) == 1
+
+
+def test_ordinary_dataset_name_does_not_define_duckdb_connection():
+    status, ordinary = call(
+        "/datasets", "POST", {"name": f"duckdb_notes_{uuid4().hex}"}
+    )
+    assert status == 200
+    dataset_id = ordinary["id"]
+    try:
+        status, connections = call("/integrations/duckdb/saved-datasets")
+        assert status == 200
+        assert dataset_id not in connections["dataset_ids"]
+        assert call(f"/datasets/{dataset_id}/duckdb")[0] == 404
+    finally:
+        call(f"/datasets/{dataset_id}", "DELETE")

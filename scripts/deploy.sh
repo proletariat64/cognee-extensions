@@ -17,9 +17,15 @@ docker image inspect "$backend_base" "$frontend_base" >/dev/null
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 cd "$root"
+uv sync --all-packages --locked --offline --python 3.12
 uv build --package cognee-yuque-connector --wheel --offline --out-dir "$build/backend"
 uv build --package cognee-duckdb-adapter --wheel --offline --out-dir "$build/backend"
-uv pip install --offline --target "$build/backend/driver" "duckdb==2.0.0"
+target_platform=$(docker image inspect "$backend_base" --format '{{.Os}}/{{.Architecture}}')
+if [[ "$target_platform" != linux/amd64 ]]; then
+    echo "This deployment supports the WSL Linux/amd64 Cognee image; found $target_platform" >&2
+    exit 1
+fi
+uv pip install --offline --python 3.12 --python-platform x86_64-manylinux_2_28 --target "$build/backend/driver" "duckdb==2.0.0"
 revision=$(cd "$build/backend"; sha256sum *.whl | sha256sum | cut -c1-16)
 backend="cognee-extensions:deploy-$revision"
 frontend="cognee-ui-extensions:deploy-$revision"
@@ -28,7 +34,8 @@ ARG BACKEND_IMAGE=cognee-yuque:1.0.27
 FROM ${BACKEND_IMAGE}
 COPY *.whl /tmp/
 COPY driver/ /app/.venv/lib/python3.12/site-packages/
-RUN /usr/local/bin/pip --python /app/.venv install --no-index --no-deps /tmp/cognee_yuque_connector-*.whl /tmp/cognee_duckdb_adapter-*.whl \
+RUN /app/.venv/bin/python -c "import duckdb; assert duckdb.__version__ == '2.0.0'" \
+ && /usr/local/bin/pip --python /app/.venv install --no-index --no-deps /tmp/cognee_yuque_connector-*.whl /tmp/cognee_duckdb_adapter-*.whl \
  && /app/.venv/bin/python -m cognee_yuque_connector.install_backend /app \
  && /app/.venv/bin/python -m cognee_duckdb_adapter.install_backend /app \
  && printf '%s\n' 'from cognee_yuque_connector.asgi import app' 'from cognee_duckdb_adapter.host import install' 'install(app)' > /app/extensions_asgi.py \

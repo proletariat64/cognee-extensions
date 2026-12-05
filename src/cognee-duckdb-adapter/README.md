@@ -6,6 +6,9 @@ connection owns one native Dataset. Refresh statistics from that Dataset to see
 the current source.
 
 Use the workspace deployment target to install the extension alongside Yuque.
+The supported deployment target is the local WSL Linux/amd64 Cognee image.
+Deployment synchronizes the offline workspace cache and verifies the native
+DuckDB driver inside the backend image.
 In the private Cognee Compose configuration, mount source directories read-only
 and set the backend environment variable `DUCKDB_SOURCE_ROOTS` to the paths
 inside the container (colon-separated on Linux). The directories must be readable
@@ -24,8 +27,8 @@ does not expose an authoritative table timestamp.
 
 Enable Cognee's native SQL tool calls with `TOOL_CALLS_ENABLED=true` on the
 backend. In Search, choose a DuckDB Dataset and use Live SQL to ask questions
-about the saved tables. Choose Knowledge graph for graph-only retrieval or
-Graph + SQL for both sources. When a document Dataset is selected, the Recall
+about the saved tables. Choose Knowledge graph for ordinary graph retrieval, Temporal graph for
+explicit time-window retrieval, or Graph + SQL for both sources. When a document Dataset is selected, the Recall
 mode also offers mixed retrieval using a connected DuckDB Dataset.
 
 The native Recall tool connection name is `duckdb:<dataset UUID>`. The tools
@@ -38,7 +41,10 @@ Through dates. Build daily counts to materialize one fact per day through
 Cognee DLT, including zero-count days. Saving the table selection creates
 no graph facts.
 
-Refresh daily counts to upsert the selected interval. Each metric series
+Refresh daily counts to upsert the selected interval. The default maximum
+interval is 3,660 inclusive days, configurable with `DUCKDB_MAX_TEMPORAL_DAYS`.
+Deselecting a relation removes only that relation's materialized graph series;
+a later build starts with the newly requested interval. Each metric series
 uses the relation, business-date column and day as its logical identity.
 A correction replaces the previous graph fact for that day and retains
 materialized facts outside the requested interval. The graph status and

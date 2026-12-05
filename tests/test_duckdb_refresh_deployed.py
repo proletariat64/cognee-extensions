@@ -32,7 +32,7 @@ def call(path, method="GET", body=None):
         return error.code, json.load(error)
 
 
-def facts(dataset_id, series):
+def facts(dataset_id, series, relation="main.payments"):
     status, graph = call(f"/datasets/{dataset_id}/graph")
     assert status == 200, graph
     timestamps = {
@@ -50,7 +50,7 @@ def facts(dataset_id, series):
         ).groups()
         assert date not in result, "duplicate fact for the same logical period"
         assert node["label"] == series + ":" + date
-        assert "source_relation: main.payments" in node["properties"]["text"]
+        assert f"source_relation: {relation}" in node["properties"]["text"]
         assert "event_column: event_date" in node["properties"]["text"]
         assert any(
             {edge["source"], edge["target"]} == {node["id"], timestamp_id}
@@ -149,3 +149,43 @@ def test_refresh_corrects_one_day_preserves_other_facts_and_recovers_from_lock()
     text = "\n".join(row["text"] for row in results)
     assert "period: 2026-09-01\n  daily_count: 125" in text
     assert "period: 2026-09-01\n  daily_count: 120" not in text
+
+
+def test_deselection_removes_only_its_facts_and_reselect_builds_requested_scope():
+    source = Path(ROOT) / f"select_{uuid4().hex}.duckdb"
+    with duckdb.connect(str(source)) as db:
+        db.execute("create table payments(event_date date)")
+        db.execute("insert into payments values ('2026-09-01'), ('2026-09-02')")
+        db.execute("create table other(event_date date)")
+        db.execute("insert into other values ('2026-09-01')")
+    status, saved = call(
+        "/integrations/duckdb/connect",
+        "POST",
+        {"source": str(source), "tables": ["main.payments", "main.other"]},
+    )
+    assert status == 200, saved
+    dataset_id = saved["dataset_id"]
+    selection_path = f"/datasets/{dataset_id}/duckdb"
+    path = selection_path + "/temporal"
+    payload = {"event_column": "event_date", "start": "2026-09-01", "end": "2026-09-02"}
+    status, first = call(path, "POST", dict(payload, relation="main.payments"))
+    assert status == 200, first
+    status, retained = call(path, "POST", dict(payload, relation="main.other"))
+    assert status == 200, retained
+    assert len(facts(dataset_id, first["series"])) == 2
+    other = facts(dataset_id, retained["series"], "main.other")
+    assert len(other) == 2
+    status, result = call(selection_path, "PUT", {"tables": ["main.other"]})
+    assert status == 200, result
+    assert facts(dataset_id, first["series"]) == {}
+    assert facts(dataset_id, retained["series"], "main.other") == other
+    status, result = call(
+        selection_path, "PUT", {"tables": ["main.other", "main.payments"]}
+    )
+    assert status == 200, result
+    status, rebuilt = call(
+        path, "POST", dict(payload, relation="main.payments", end="2026-09-01")
+    )
+    assert status == 200, rebuilt
+    assert rebuilt["series"] == first["series"]
+    assert set(facts(dataset_id, first["series"])) == {"2026-09-01"}

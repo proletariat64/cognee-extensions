@@ -9,7 +9,13 @@ from pathlib import Path
 from threading import Timer
 from uuid import UUID
 
-from .database import open_database, quote_relation
+from .database import (
+    identifier_key,
+    open_database,
+    quote_relation,
+    relation_parts,
+    sql_relation_label,
+)
 
 
 def _check_relations(node, allowed, local_functions, ctes=frozenset()):
@@ -28,20 +34,20 @@ def _check_relations(node, allowed, local_functions, ctes=frozenset()):
     visible = set(ctes)
     for definition in node.get("cte_map", {}).get("map", []):
         _check_relations(definition["value"], allowed, local_functions, visible)
-        visible.add(definition["key"].lower())
+        visible.add(identifier_key(definition["key"]))
 
     if node.get("type") == "TABLE_FUNCTION":
         raise ValueError("Query selected tables or views instead of table functions.")
     if (
         node.get("class") == "FUNCTION"
-        and node.get("function_name", "").lower() in local_functions
+        and identifier_key(node.get("function_name", "")) in local_functions
     ):
         raise ValueError(
             "Query selected tables or views instead of source-defined functions."
         )
     if node.get("type") == "BASE_TABLE":
-        schema = node["schema_name"].lower()
-        name = node["table_name"].lower()
+        schema = identifier_key(node["schema_name"])
+        name = identifier_key(node["table_name"])
         if (
             node["catalog_name"]
             or (schema or name not in visible)
@@ -85,7 +91,7 @@ class DuckdbQuery:
                 columns = db.execute(
                     f"describe select * from {quote_relation(table)}"
                 ).fetchall()
-                result[table] = {
+                result[sql_relation_label(table)] = {
                     "columns": [
                         {"name": name, "type": kind} for name, kind, *_ in columns
                     ],
@@ -104,9 +110,12 @@ class DuckdbQuery:
             )
             if parsed.get("error") or len(parsed["statements"]) != 1:
                 raise ValueError("DuckDB requires a single supported SELECT statement.")
-            allowed = {tuple(table.lower().split(".", 1)) for table in self.tables}
+            allowed = {
+                tuple(identifier_key(part) for part in relation_parts(table))
+                for table in self.tables
+            }
             source_functions = {
-                name.lower()
+                identifier_key(name)
                 for (name,) in db.execute(
                     "select function_name from duckdb_functions() where not internal"
                 ).fetchall()
@@ -116,11 +125,11 @@ class DuckdbQuery:
             timer = Timer(timeout_ms / 1000, db.interrupt)
             timer.start()
             try:
-                cursor = db.execute(sql)
-                names = [column[0] for column in cursor.description]
+                result = db.sql(sql).limit(max_rows + 1)
+                names = result.columns
                 if len(set(names)) != len(names):
                     raise ValueError("Use unique result column names or aliases.")
-                records = cursor.fetchmany(max_rows + 1)
+                records = result.fetchall()
             finally:
                 timer.cancel()
                 timer.join()
