@@ -114,10 +114,6 @@ async def _save_locked(
         raise HTTPException(409, "The DuckDB Dataset name is already in use.")
     if existing_id is not None and dataset_id != existing_id:
         raise HTTPException(409, "DuckDB Dataset connection changed.")
-    if prior and dataset:
-        from .temporal_host import reconcile_removed_relations
-
-        await reconcile_removed_relations(user, prior, selected)
     try:
         await upsert_credential(
             provider=PROVIDER,
@@ -143,6 +139,10 @@ async def _save_locked(
         created = await create_authorized_dataset(name, user)
         if created.id != dataset_id:
             raise HTTPException(409, "DuckDB Dataset identity changed.")
+    if dataset is not None:
+        from .temporal_host import reconcile_removed_relations
+
+        await reconcile_removed_relations(user, Selection(path, selected, dataset_id))
     return {
         "source": str(path),
         "dataset_id": str(dataset_id),
