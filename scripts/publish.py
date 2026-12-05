@@ -1,5 +1,6 @@
 """Build and publish the current main commit to GitHub Releases."""
 
+import argparse
 import hashlib
 import subprocess
 import tempfile
@@ -15,6 +16,9 @@ def run(*args: str) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", help="Workspace extension package name")
+    target = parser.parse_args().target
     if run("git", "status", "--porcelain"):
         raise SystemExit("Publish requires a clean working tree")
     head = run("git", "rev-parse", "HEAD")
@@ -24,20 +28,22 @@ def main() -> None:
     if remote.split()[0] != head:
         raise SystemExit("Publish requires HEAD to match GitHub main")
 
-    names = ("cognee-yuque-connector", "cognee-llm-provider-openai")
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    for name in names:
-        metadata = tomllib.loads((ROOT / "src" / name / "pyproject.toml").read_text())
-        if metadata["project"]["version"] != version:
-            raise SystemExit(f"Version mismatch: {name}")
+    workspace = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    members = workspace["tool"]["uv"]["workspace"]["members"]
+    packages = {
+        Path(member).name: ROOT / member / "pyproject.toml" for member in members
+    }
+    if target not in packages:
+        raise SystemExit(f"Unknown extension: {target}")
+    metadata = tomllib.loads(packages[target].read_text())["project"]
+    version = metadata["version"]
+    tag = f"{target}-v{version}"
 
     with tempfile.TemporaryDirectory(prefix="cognee-release-") as temp:
         dist = Path(temp)
         subprocess.run(["make", "release", f"DIST_DIR={dist}"], cwd=ROOT, check=True)
-        assets = []
-        for name in names:
-            stem = name.replace("-", "_") + "-" + version
-            assets.extend([dist / f"{stem}-py3-none-any.whl", dist / f"{stem}.tar.gz"])
+        stem = target.replace("-", "_") + "-" + version
+        assets = [dist / f"{stem}-py3-none-any.whl", dist / f"{stem}.tar.gz"]
         for asset in assets:
             if not asset.is_file():
                 raise SystemExit(f"Missing release artifact: {asset.name}")
@@ -53,13 +59,13 @@ def main() -> None:
                 "gh",
                 "release",
                 "create",
-                f"v{version}",
+                tag,
                 "--repo",
                 REPO,
                 "--target",
                 head,
                 "--title",
-                f"v{version}",
+                f"{target} v{version}",
                 "--generate-notes",
                 *map(str, assets),
                 str(checksums),

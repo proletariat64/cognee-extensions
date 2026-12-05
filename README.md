@@ -32,13 +32,14 @@ make doc-guard
 make test
 make check
 make release
-make publish
+make publish TARGET=cognee-yuque-connector
 make deploy
 ```
 
 Release builds local distributions in `dist/`. Publish requires a clean checkout
 matching GitHub main, builds fresh artifacts, and creates a versioned GitHub Release
-with both packages and SHA-256 checksums.
+for the selected extension, using its package version and SHA-256 checksums. The
+release tag is `<package>-v<version>`.
 Keep deployment configuration, private source trees, and credentials outside
 the public repository.
 
