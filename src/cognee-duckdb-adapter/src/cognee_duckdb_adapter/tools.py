@@ -2,36 +2,27 @@
 
 from uuid import UUID
 
-from cognee.modules.data.methods.get_dataset import get_dataset
-from cognee.modules.integrations.credentials import list_active_credentials_for_provider
 from cognee.modules.tools.errors import ToolConnectionNotFoundError
-from cognee.modules.users.methods.get_default_user import get_default_user
+
+from .selections import owned_selections
 
 PREFIX = "duckdb:"
 
 
 async def _saved_connections(user_id: UUID):
-    # Use the same ownership boundary as the Integrations connection. Resolve
-    # the current selection on every Recall; deleting the native Dataset also
-    # makes its Tool Connection unavailable.
-    if (await get_default_user()).id != user_id:
-        return
-    for credential in await list_active_credentials_for_provider(user_id, "duckdb"):
-        metadata = credential.provider_metadata
-        dataset_id = UUID(metadata["dataset_id"])
-        if await get_dataset(user_id, dataset_id):
-            yield (
-                {
-                    "name": PREFIX + str(dataset_id),
-                    "provider": "duckdb",
-                    "allowed_tables": metadata["tables"],
-                    "max_rows": None,
-                    "allow_writes": False,
-                    "description": credential.account_label,
-                    "origin": "dataset",
-                },
-                metadata["source"],
-            )
+    async for selection in owned_selections(user_id):
+        yield (
+            {
+                "name": PREFIX + str(selection.dataset_id),
+                "provider": "duckdb",
+                "allowed_tables": list(selection.tables),
+                "max_rows": None,
+                "allow_writes": False,
+                "description": selection.source.name,
+                "origin": "dataset",
+            },
+            str(selection.source),
+        )
 
 
 async def list_connections(user_id: UUID) -> list[dict]:

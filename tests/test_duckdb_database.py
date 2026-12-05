@@ -99,3 +99,16 @@ def test_writer_lock_is_reported_and_reader_releases_file(tmp_path, monkeypatch)
         writer.stdin.close()
         writer.wait(timeout=10)
     assert discover(path)[0].records == 0
+
+
+def test_available_sources_skips_invalid_symlink(tmp_path, monkeypatch):
+    from cognee_duckdb_adapter.database import available_sources
+
+    monkeypatch.setenv("DUCKDB_SOURCE_ROOTS", str(tmp_path))
+    source = tmp_path / "valid.duckdb"
+    with duckdb.connect(str(source)) as db:
+        db.execute("create table sample(id int)")
+    wrong = tmp_path / "wrong.txt"
+    wrong.write_text("not a database")
+    (tmp_path / "invalid.duckdb").symlink_to(wrong)
+    assert available_sources() == [str(source)]

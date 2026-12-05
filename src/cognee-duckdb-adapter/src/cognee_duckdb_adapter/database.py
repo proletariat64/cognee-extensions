@@ -1,9 +1,11 @@
 """Read-only access to configured local sources for the Cognee adapter."""
 
 import os
+import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 import duckdb
 
@@ -19,7 +21,7 @@ class Relation:
 
     @property
     def id(self) -> str:
-        return f"{self.schema}.{self.name}"
+        return relation_id(self.schema, self.name)
 
 
 def source_roots() -> tuple[Path, ...]:
@@ -40,23 +42,48 @@ def source_path(source: Path | str) -> Path:
 
 
 def available_sources() -> list[str]:
-    return sorted(
-        {
-            str(source_path(path))
-            for root in source_roots()
-            for path in root.glob("*.duckdb")
-            if path.is_file() and path.resolve().is_relative_to(root)
-        }
-    )
+    sources = set()
+    for root in source_roots():
+        for candidate in root.glob("*.duckdb"):
+            try:
+                sources.add(str(source_path(candidate)))
+            except ValueError:
+                # The configured directory can contain unrelated symlinks.
+                continue
+    return sorted(sources)
 
 
 def quote_identifier(value: str) -> str:
     return '"' + value.replace('"', '""') + '"'
 
 
-def quote_relation(value: str) -> str:
+def relation_id(schema: str, name: str) -> str:
+    return ".".join(quote(part, safe="").replace(".", "%2E") for part in (schema, name))
+
+
+def relation_parts(value: str) -> tuple[str, str]:
     schema, name = value.split(".", 1)
-    return f"{quote_identifier(schema)}.{quote_identifier(name)}"
+    return unquote(schema), unquote(name)
+
+
+def quote_relation(value: str) -> str:
+    return ".".join(quote_identifier(part) for part in relation_parts(value))
+
+
+def sql_relation_label(value: str) -> str:
+    return ".".join(
+        part
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part)
+        else quote_identifier(part)
+        for part in relation_parts(value)
+    )
+
+
+def identifier_key(value: str) -> str:
+    """DuckDB compares identifiers case-insensitively over ASCII characters."""
+    return value.translate(
+        str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    )
 
 
 @contextmanager

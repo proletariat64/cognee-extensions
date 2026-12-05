@@ -1,7 +1,7 @@
 """Cognee Dataset connection endpoints for the local DuckDB extension."""
 
 import asyncio
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated
@@ -11,10 +11,10 @@ from cognee.modules.data.methods.create_authorized_dataset import (
     create_authorized_dataset,
 )
 from cognee.modules.data.methods.get_dataset import get_dataset
+from cognee.modules.data.methods.get_unique_dataset_id import get_unique_dataset_id
 from cognee.modules.integrations.credentials import (
     CrossUserConflictError,
     get_active_credential_for_user,
-    list_active_credentials_for_provider,
     upsert_credential,
 )
 from cognee.modules.users.methods import get_authenticated_user
@@ -24,18 +24,17 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 from .database import available_sources, discover, source_path
+from .selections import (
+    PROVIDER,
+    Selection,
+    credential_selection,
+    owned_selections,
+    selection_lock,
+)
 
-PROVIDER = "duckdb"
 PREFIX = "/api/v1/integrations/duckdb"
 DATASET_PREFIX = "/api/v1/datasets/{dataset_id}/duckdb"
 CurrentUser = Annotated[User, Depends(get_authenticated_user)]
-
-
-@dataclass(frozen=True)
-class Selection:
-    source: Path
-    tables: tuple[str, ...]
-    dataset_id: UUID
 
 
 class SourceRequest(BaseModel):
@@ -59,24 +58,19 @@ def _source_id(source: Path) -> str:
     return sha256(str(source).encode()).hexdigest()
 
 
-def _configuration(credential) -> Selection:
-    metadata = credential.provider_metadata
-    try:
-        source = source_path(metadata["source"])
-    except ValueError as error:
-        raise HTTPException(409, str(error)) from error
-    return Selection(source, tuple(metadata["tables"]), UUID(metadata["dataset_id"]))
-
-
 async def get_selection(user: User, dataset_id: UUID) -> Selection:
     """Resolve only the current owner's saved DuckDB Dataset selection."""
-    if not await get_dataset(user.id, dataset_id):
-        raise HTTPException(404, "Dataset not found.")
-    for credential in await list_active_credentials_for_provider(user.id, PROVIDER):
-        if credential.provider_metadata.get("dataset_id") == str(dataset_id):
-            await _require_owner(user)
-            return _configuration(credential)
+    async for selection in owned_selections(user.id):
+        if selection.dataset_id == dataset_id:
+            return selection
     raise HTTPException(404, "DuckDB Dataset not found.")
+
+
+def _source_or_error(source: str) -> Path:
+    try:
+        return source_path(source)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 async def _inventory(source: Path | str) -> list[dict]:
@@ -100,14 +94,30 @@ async def _save(
     user: User, source: str, tables: list[str], existing_id: UUID | None = None
 ):
     await _require_owner(user)
-    inventory = await _inventory(source)
-    path = source_path(source)
+    path = _source_or_error(source)
+    async with selection_lock(path):
+        return await _save_locked(user, path, tables, existing_id)
+
+
+async def _save_locked(
+    user: User, path: Path, tables: list[str], existing_id: UUID | None
+):
+    inventory = await _inventory(path)
     selected = _validate_tables(tables, inventory)
     account = _source_id(path)
     name = f"duckdb_{path.stem}_{account[:8]}"
-    dataset = await create_authorized_dataset(name, user)
-    if existing_id is not None and dataset.id != existing_id:
+    credential = await get_active_credential_for_user(user.id, PROVIDER, account)
+    prior = credential_selection(credential) if credential else None
+    dataset = await get_dataset(user.id, prior.dataset_id) if prior else None
+    dataset_id = dataset.id if dataset else await get_unique_dataset_id(name, user)
+    if not dataset and await get_dataset(user.id, dataset_id):
+        raise HTTPException(409, "The DuckDB Dataset name is already in use.")
+    if existing_id is not None and dataset_id != existing_id:
         raise HTTPException(409, "DuckDB Dataset connection changed.")
+    if prior and dataset:
+        from .temporal_host import reconcile_removed_relations
+
+        await reconcile_removed_relations(user, prior, selected)
     try:
         await upsert_credential(
             provider=PROVIDER,
@@ -119,16 +129,23 @@ async def _save(
             provider_metadata={
                 "source": str(path),
                 "tables": list(selected),
-                "dataset_id": str(dataset.id),
+                "dataset_id": str(dataset_id),
             },
         )
     except CrossUserConflictError as error:
         raise HTTPException(
             409, "Another Cognee owner has connected this source."
         ) from error
+    # Save the connection before creating the native Dataset. If that creation
+    # fails, the unresolved credential is invisible to normal selection and can
+    # be retried without leaving an empty Dataset or losing an existing graph.
+    if dataset is None:
+        created = await create_authorized_dataset(name, user)
+        if created.id != dataset_id:
+            raise HTTPException(409, "DuckDB Dataset identity changed.")
     return {
         "source": str(path),
-        "dataset_id": str(dataset.id),
+        "dataset_id": str(dataset_id),
         "selected": selected,
         "tables": inventory,
     }
@@ -140,15 +157,23 @@ def install(app: FastAPI) -> None:
         await _require_owner(user)
         return {"sources": await asyncio.to_thread(available_sources)}
 
+    @app.get(PREFIX + "/saved-datasets", tags=["integrations"])
+    async def connections(user: CurrentUser):
+        return {
+            "dataset_ids": [
+                str(item.dataset_id) async for item in owned_selections(user.id)
+            ]
+        }
+
     @app.post(PREFIX + "/discover", tags=["integrations"])
     async def inventory(request: SourceRequest, user: CurrentUser):
         await _require_owner(user)
-        tables = await _inventory(request.source)
-        path = source_path(request.source)
+        path = _source_or_error(request.source)
+        tables = await _inventory(path)
         credential = await get_active_credential_for_user(
             user.id, PROVIDER, _source_id(path)
         )
-        selection = _configuration(credential) if credential else None
+        selection = credential_selection(credential) if credential else None
         if selection and not await get_dataset(user.id, selection.dataset_id):
             selection = None
         return {

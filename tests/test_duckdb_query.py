@@ -59,3 +59,38 @@ def test_query_cannot_read_unselected_relation(source):
     assert query.execute(
         "with p as (select * from main.payments) select count(*) n from p", 100, 5000
     )[0] == [{"n": 2}]
+
+
+def test_quoted_schema_and_table_names_are_distinct(source):
+    from cognee_duckdb_adapter.database import discover
+
+    with duckdb.connect(str(source)) as db:
+        db.execute('create schema "a.b"')
+        db.execute('create schema "a"')
+        db.execute('create table "a.b".c(id int)')
+        db.execute('insert into "a.b".c values (1)')
+        db.execute('create table a."b.c"(id int)')
+        db.execute('insert into a."b.c" values (2)')
+    relations = {(r.schema, r.name): r.id for r in discover(source)}
+    first = relations[("a.b", "c")]
+    second = relations[("a", "b.c")]
+    assert first != second
+    query = DuckdbQuery(source, (first,))
+    assert set(query.schema(10)) == {'"a.b".c'}
+    assert query.execute('select id from "a.b".c', 10, 5000)[0] == [{"id": 1}]
+    with pytest.raises(ValueError, match="selected"):
+        query.execute('select id from a."b.c"', 10, 5000)
+
+
+def test_identifier_matching_uses_duckdb_ascii_rules(source):
+    from cognee_duckdb_adapter.database import relation_id
+
+    with duckdb.connect(str(source)) as db:
+        db.execute('create table "Ü"(id int)')
+        db.execute('insert into "Ü" values (1)')
+        db.execute('create table "ü"(id int)')
+        db.execute('insert into "ü" values (2)')
+    query = DuckdbQuery(source, (relation_id("main", "Ü"),))
+    assert query.execute('select id from main."Ü"', 10, 5000)[0] == [{"id": 1}]
+    with pytest.raises(ValueError, match="selected"):
+        query.execute('select id from main."ü"', 10, 5000)

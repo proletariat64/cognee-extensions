@@ -21,14 +21,19 @@ def install(root: Path) -> None:
         ],
         search: [
             (
+                'import { useState, useRef, useEffect, useCallback } from "react";',
+                'import { useState, useRef, useEffect, useCallback } from "react";\nimport { useDuckdbConnections } from "../integrations/partials/DuckdbApi";',
+            ),
+            (
                 "  const searchDatasetIds = effectiveDataset ? [effectiveDataset.id] : [];",
                 """  const searchDatasetIds = effectiveDataset ? [effectiveDataset.id] : [];
-  const duckdbDatasets = datasets.filter(dataset => dataset.name.startsWith("duckdb_"));
-  const selectedDuckdb = effectiveDataset?.name.startsWith("duckdb_") ?? false;
+  const duckdbConnections = useDuckdbConnections();
+  const duckdbDatasets = datasets.filter(dataset => duckdbConnections.ids?.includes(dataset.id));
+  const selectedDuckdb = !!effectiveDataset && duckdbDatasets.some(dataset => dataset.id === effectiveDataset.id);
   const [modeChoice, setModeChoice] = useState<{datasetId: string; mode: string}>();
   const recallMode = modeChoice?.datasetId === effectiveDataset?.id
     ? modeChoice?.mode ?? "graph" : selectedDuckdb ? "sql" : "graph";
-  const sqlDataset = selectedDuckdb && recallMode !== "graph"
+  const sqlDataset = selectedDuckdb && (recallMode === "sql" || recallMode === "both")
     ? effectiveDataset
     : duckdbDatasets.find(dataset => recallMode === "duckdb:" + dataset.id);
   const recallScope: "graph" | "tools" | ["graph", "tools"] =
@@ -36,11 +41,12 @@ def install(root: Path) -> None:
             ),
             (
                 '{ query, scope: "graph", sessionId: convoId, datasetIds: searchDatasetIds },',
-                '{ query, scope: recallScope, sessionId: convoId, datasetIds: searchDatasetIds, ...(sqlDataset ? {toolConnections: ["duckdb:" + sqlDataset.id]} : {}) },',
+                '{ query, scope: recallScope, sessionId: convoId, datasetIds: searchDatasetIds, ...(recallMode === "temporal" ? {searchType: "TEMPORAL"} : {}), ...(sqlDataset ? {toolConnections: ["duckdb:" + sqlDataset.id]} : {}) },',
             ),
             (
                 '                <BrainSelector allowAll={false} align="right" direction="up" />',
                 """                <BrainSelector allowAll={false} align="right" direction="up" />
+                {duckdbConnections.error && <span role="alert" className="text-sm">DuckDB connections unavailable</span>}
                 {searchType === "text" && effectiveDataset && duckdbDatasets.length > 0 && (
                   <select aria-label="Recall mode" value={recallMode}
                     onChange={event => setModeChoice({datasetId: effectiveDataset.id, mode: event.target.value})}
@@ -48,6 +54,7 @@ def install(root: Path) -> None:
                     <option value="graph">Knowledge graph</option>
                     {selectedDuckdb ? <>
                       <option value="sql">Live SQL</option>
+                      <option value="temporal">Temporal graph</option>
                       <option value="both">Graph + SQL</option>
                     </> : duckdbDatasets.map(dataset => <option key={dataset.id} value={"duckdb:" + dataset.id}>Graph + SQL: {dataset.name}</option>)}
                   </select>

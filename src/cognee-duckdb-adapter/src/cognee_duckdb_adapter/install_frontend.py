@@ -26,25 +26,25 @@ def install(root: Path) -> None:
         finder: [
             (
                 'import DocumentsPanel from "./partials/DocumentsPanel";',
-                'import DocumentsPanel from "./partials/DocumentsPanel";\nimport { DuckdbDatasetPanel } from "../integrations/partials/DuckdbSource";',
+                'import DocumentsPanel from "./partials/DocumentsPanel";\nimport { DuckdbDatasetBoundary } from "../integrations/partials/DuckdbSource";',
             ),
             (
                 "          <DocumentsPanel\n",
-                '          {selectedId && selectedDataset?.name.startsWith("duckdb_") ? <DuckdbDatasetPanel key={selectedId} datasetId={selectedId} fallback={null} /> : <DocumentsPanel\n',
+                "          <DuckdbDatasetBoundary datasetId={selectedId} fallback={<DocumentsPanel\n",
             ),
             (
                 "            onRetryDocs={retryDocs}\n          />",
-                "            onRetryDocs={retryDocs}\n          />}",
+                "            onRetryDocs={retryDocs}\n          />} />",
             ),
         ],
         detail: [
             (
                 'import DatasetDetailPage from "./DatasetDetailPage";',
-                'import DatasetDetailPage from "./DatasetDetailPage";\nimport { DuckdbDatasetPanel } from "../../integrations/partials/DuckdbSource";',
+                'import DatasetDetailPage from "./DatasetDetailPage";\nimport { DuckdbDatasetBoundary } from "../../integrations/partials/DuckdbSource";',
             ),
             (
                 "return <DatasetDetailPage datasetId={id} />;",
-                "return <DuckdbDatasetPanel key={id} datasetId={id} fallback={<DatasetDetailPage datasetId={id} />} />;",
+                "return <DuckdbDatasetBoundary datasetId={id} fallback={<DatasetDetailPage datasetId={id} />} />;",
             ),
         ],
     }

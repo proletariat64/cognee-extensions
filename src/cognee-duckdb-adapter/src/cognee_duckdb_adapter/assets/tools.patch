@@ -91,7 +91,20 @@ diff -ru a/cognee/modules/tools/text_to_sql/engine.py b/cognee/modules/tools/tex
      except Exception as error:
          logger.exception("Schema introspection failed for '%s'", connection_name)
          result.error = f"Could not read the database schema: {error}"
-@@ -158,7 +170,12 @@
+@@ -144,7 +156,11 @@
+         generated = ""
+         try:
+             generated = await _generate_sql(question, schema, dialect, max_rows, previous_attempts)
+-            sql = ensure_limit(validate_select(generated), max_rows)
++            sql = validate_select(generated)
++            if is_duckdb:
++                sql = f"SELECT * FROM ({sql}) AS cognee_result LIMIT {max_rows + 1}"
++            else:
++                sql = ensure_limit(sql, max_rows)
+         except SqlGuardError as error:
+             previous_attempts += f"Query: {generated!r} -> Rejected: {error}\n"
+             logger.warning("SQL guard rejected attempt %d: %s", attempt, error)
+@@ -158,7 +174,12 @@
 
          result.sql = sql
          try:
