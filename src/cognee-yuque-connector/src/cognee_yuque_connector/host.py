@@ -31,6 +31,7 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from .client import AuthorizationRequired, YuqueCLI, YuqueError
 from .source import discover, yuque_source
+from .subscriptions import RULES_KEY, normalize
 
 PROVIDER = "yuque"
 SELECTION_KEY = "selected_repositories"
@@ -100,13 +101,22 @@ class YuqueIntegration(OAuthIntegration):
 
     async def _sync_source(self, credential, counts):
         cli = await connection_client(credential)
-        selection = (credential.provider_metadata or {}).get(SELECTION_KEY)
+        metadata = credential.provider_metadata or {}
+        selection = metadata.get(SELECTION_KEY)
         if not isinstance(selection, list) or not all(
             isinstance(item, str) for item in selection
         ):
             raise YuqueError("Invalid Yuque repository selection.")
+        try:
+            rules = normalize(metadata.get(RULES_KEY))
+        except ValueError as error:
+            raise YuqueError(f"Invalid Yuque document rules. {error}") from error
         inventory = await asyncio.to_thread(
-            discover, cli, selection, ingestion.extraction_checkpoint(credential)
+            discover,
+            cli,
+            selection,
+            ingestion.extraction_checkpoint(credential),
+            rules,
         )
         await _check_account(cli, credential)
         await ingestion.sync_scopes(

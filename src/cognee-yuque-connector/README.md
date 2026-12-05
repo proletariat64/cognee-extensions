@@ -35,6 +35,30 @@ Refresh inventories every selected repository before ingestion. Each published d
 
 After a complete inventory, Cognee forgets documents that have left the selected repositories. An incomplete listing marks Refresh as failed and preserves the prior knowledge. Retry Refresh once the source is available. Saving an empty selection withdraws all imported Yuque documents from that connection.
 
+## Document filters
+
+A connection can narrow each selected repository to chosen documents. Rules are imported from a TOML file of `[[subscriptions]]` entries keyed by `book_id`, each with optional `include` and `exclude` arrays of document ID strings:
+
+```toml
+[[subscriptions]]
+id = "yuque-main"
+book_id = "340695"
+include = ["489573877", "536189228"]
+exclude = ["536189228"]
+```
+
+Import inside the backend container after connecting Yuque in **Integrations**:
+
+```sh
+docker cp subscriptions.toml <cognee-container>:/tmp/subscriptions.toml
+docker exec <cognee-container> /app/.venv/bin/python \
+    -m cognee_yuque_connector.import_subscriptions /tmp/subscriptions.toml
+```
+
+The import applies to the books it lists and preserves rules stored by earlier imports for other books. An entry with empty `include` and `exclude` restores that book to all published documents. Entries of another `type` are skipped.
+
+On Refresh, include is applied first to published documents and an empty or omitted include admits all of them; then exclude subtracts, so a document in both lists is excluded. Filtering happens while building the inventory, before document bodies are fetched and before any model call. Rules are stored with the connection, survive restarts, stay independent per book, and are retained when the repository selection changes through the book picker. Documents that leave scope are forgotten by the next successful Refresh; an incomplete discovery preserves existing knowledge.
+
 Run the [deployed connector acceptance procedure](UAT.md) with a dedicated test repository.
 
 
