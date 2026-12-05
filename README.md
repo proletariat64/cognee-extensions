@@ -15,13 +15,14 @@ currently a package scaffold.
 | --- | --- |
 | [src/cognee-yuque-connector](src/cognee-yuque-connector/README.md) | Yuque dataset connector |
 | [src/cognee-llm-provider-openai](src/cognee-llm-provider-openai/README.md) | OpenAI OAuth LLM provider extension |
+| [src/cognee-duckdb-adapter](src/cognee-duckdb-adapter/README.md) | DuckDB data adapter for Cognee |
 | [docs](docs/README.md) | Architecture and development decisions |
 | [scripts](scripts/README.md) | Development and release tooling |
 | [tests](tests/README.md) | Shared workspace checks |
 
 ## Development
 
-Use Python 3.12, uv, and Make. Both packages share the root `.venv`.
+Use Python 3.12, uv, and Make. All packages share the root `.venv`.
 Bootstrap uses the existing uv cache in offline mode and hardlinks cached
 packages. Populate missing dependencies explicitly with
 `uv sync --all-packages --python 3.12` before retrying bootstrap.
