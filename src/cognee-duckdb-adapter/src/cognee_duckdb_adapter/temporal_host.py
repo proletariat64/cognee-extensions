@@ -33,23 +33,20 @@ async def selected_relation(user: CurrentUser, dataset_id: UUID, relation: str):
     return selection
 
 
-async def reconcile_removed_relations(
-    user: CurrentUser, prior: Selection, selected: tuple[str, ...]
-):
-    """Remove only DLT series for relations leaving this saved scope."""
-    removed = set(prior.tables) - set(selected)
-    if not removed:
-        return
-    labels = {f"{prior.source.name} / {relation}" for relation in removed}
-    for item in await get_dataset_data(prior.dataset_id):
+async def reconcile_removed_relations(user: CurrentUser, selection: Selection):
+    """Converge existing adapter series to the persisted scope on every save."""
+    prefix = f"{selection.source.name} / "
+    labels = {f"{prefix}{relation}" for relation in selection.tables}
+    for item in await get_dataset_data(selection.dataset_id):
         metadata = item.system_metadata or {}
         if metadata.get("source") != "dlt_source" or not metadata.get(
             "source_name", ""
         ).startswith("duckdb_daily_"):
             continue
         manifest = await load_dlt_manifest(item.raw_data_location)
-        if manifest["source_label"] in labels:
-            receipt = await datasets.delete_data(prior.dataset_id, item.id, user)
+        label = manifest["source_label"]
+        if label.startswith(prefix) and label not in labels:
+            receipt = await datasets.delete_data(selection.dataset_id, item.id, user)
             if receipt["status"] != "success" or receipt["data_remaining"] is not False:
                 raise HTTPException(
                     502, "Could not remove the deselected DuckDB graph series."
