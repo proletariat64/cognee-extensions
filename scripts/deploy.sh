@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy the Yuque extension to an existing local Cognee Compose project.
+# Deploy the Yuque and DuckDB extensions to an existing local Cognee Compose project.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,24 +17,38 @@ docker image inspect "$backend_base" "$frontend_base" >/dev/null
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 cd "$root"
+uv sync --all-packages --locked --offline --python 3.12
 uv build --package cognee-yuque-connector --wheel --offline --out-dir "$build/backend"
-revision=$(sha256sum "$build/backend/"*.whl | cut -c1-16)
-backend="cognee-yuque-connector:deploy-$revision"
-frontend="cognee-ui-yuque:deploy-$revision"
+uv build --package cognee-duckdb-adapter --wheel --offline --out-dir "$build/backend"
+target_platform=$(docker image inspect "$backend_base" --format '{{.Os}}/{{.Architecture}}')
+if [[ "$target_platform" != linux/amd64 ]]; then
+    echo "This deployment supports the WSL Linux/amd64 Cognee image; found $target_platform" >&2
+    exit 1
+fi
+uv pip install --offline --python 3.12 --python-platform x86_64-manylinux_2_28 --target "$build/backend/driver" "duckdb==2.0.0"
+revision=$(cd "$build/backend"; sha256sum *.whl | sha256sum | cut -c1-16)
+backend="cognee-extensions:deploy-$revision"
+frontend="cognee-ui-extensions:deploy-$revision"
 cat > "$build/backend/Dockerfile" <<'DOCKER'
 ARG BACKEND_IMAGE=cognee-yuque:1.0.27
 FROM ${BACKEND_IMAGE}
 COPY *.whl /tmp/
-RUN /usr/local/bin/pip --python /app/.venv install --no-index --no-deps /tmp/cognee_yuque_connector-*.whl \
+COPY driver/ /app/.venv/lib/python3.12/site-packages/
+RUN /app/.venv/bin/python -c "import duckdb; assert duckdb.__version__ == '2.0.0'" \
+ && /usr/local/bin/pip --python /app/.venv install --no-index --no-deps /tmp/cognee_yuque_connector-*.whl /tmp/cognee_duckdb_adapter-*.whl \
  && /app/.venv/bin/python -m cognee_yuque_connector.install_backend /app \
+ && /app/.venv/bin/python -m cognee_duckdb_adapter.install_backend /app \
+ && printf '%s\n' 'from cognee_yuque_connector.asgi import app' 'from cognee_duckdb_adapter.host import install' 'install(app)' > /app/extensions_asgi.py \
  && grep -q 'cognee.api.client:app' /app/entrypoint.sh \
- && sed -i 's/cognee.api.client:app/cognee_yuque_connector.asgi:app/g' /app/entrypoint.sh
+ && sed -i 's/cognee.api.client:app/extensions_asgi:app/g' /app/entrypoint.sh
 DOCKER
 docker build --pull=false --build-arg "BACKEND_IMAGE=$backend_base" -t "$backend" "$build/backend"
 
 # The frontend is compiled in a fresh source tree. npm's cache may be reused.
 git -C "$upstream" archive "$pinned" cognee-frontend | tar -x -C "$build"
 uv run --no-sync python -m cognee_yuque_connector.install_frontend "$build/cognee-frontend"
+uv run --no-sync python -m cognee_duckdb_adapter.install_frontend "$build/cognee-frontend"
+uv run --no-sync python -m cognee_duckdb_adapter.install_search_frontend "$build/cognee-frontend"
 (
     cd "$build/cognee-frontend"
     if [[ -z "${NEXT_FONT_GOOGLE_MOCKED_RESPONSES:-}" && -f "$(dirname "$compose")/fonts.cjs" ]]; then
