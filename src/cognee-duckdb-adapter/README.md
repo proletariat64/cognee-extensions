@@ -31,3 +31,17 @@ mode also offers mixed retrieval using a connected DuckDB Dataset.
 The native Recall tool connection name is `duckdb:<dataset UUID>`. The tools
 scope uses that connection's current table selection and returns its executed
 SQL, rows and errors. Decimal results are strings to preserve exact precision.
+
+In a DuckDB Dataset, open Temporal graph, choose a saved relation and a
+DATE or TIMESTAMP business-date column, then set the inclusive From and
+Through dates. Build daily counts to materialize one fact per day through
+Cognee DLT, including zero-count days. Saving the table selection creates
+no graph facts.
+
+Refresh daily counts to upsert the selected interval. Each metric series
+uses the relation, business-date column and day as its logical identity.
+A correction replaces the previous graph fact for that day and retains
+materialized facts outside the requested interval. The graph status and
+last graph import are shown separately from source table statistics.
+Use the source statistics or Live SQL for current data outside the graph
+refresh scope.

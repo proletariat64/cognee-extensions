@@ -6,6 +6,15 @@ import { request, button, message } from "./DuckdbApi";
 interface BuildResult {
   status: "completed";
   facts: number;
+  start: string;
+  end: string;
+  refreshed_at: string;
+}
+
+interface GraphStatus {
+  status: "not_built" | "ready" | "pending";
+  facts: number | null;
+  imported_at: string | null;
 }
 
 const field = "w-full rounded-lg border border-white/20 bg-[#151515] p-2 text-[var(--color-cognee-fg,#EDECEA)] [color-scheme:dark]";
@@ -20,6 +29,9 @@ export default function DuckdbTemporal({ path, selected }: { path: string; selec
   const [result, setResult] = useState<BuildResult>();
   const [discovering, setDiscovering] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [graphStatus, setGraphStatus] = useState<GraphStatus>();
+  const [statusError, setStatusError] = useState("");
+  const [refreshCount, setRefreshCount] = useState(0);
   const chosen = selected.includes(relation) ? relation : selected[0] ?? "";
 
   useEffect(() => {
@@ -34,13 +46,24 @@ export default function DuckdbTemporal({ path, selected }: { path: string; selec
     return () => { active = false; };
   }, [chosen, path]);
 
+  useEffect(() => {
+    let active = true;
+    setGraphStatus(undefined); setStatusError("");
+    if (!chosen || !column) return;
+    const query = new URLSearchParams({relation: chosen, event_column: column});
+    request<GraphStatus>(path + "/status?" + query).then(response => {
+      if (active) setGraphStatus(response);
+    }).catch(err => { if (active) setStatusError(message(err)); });
+    return () => { active = false; };
+  }, [chosen, column, path, refreshCount]);
+
   async function build() {
     setBuilding(true); setError(""); setResult(undefined);
     try {
       const response = await request<BuildResult>(path, "POST", {relation: chosen, event_column: column, start, end});
       setResult(response);
-    } catch (err) { setError(message(err)); }
-    finally { setBuilding(false); }
+    } catch (err) { setError("Graph refresh failed: " + message(err)); }
+    finally { setBuilding(false); setRefreshCount(count => count + 1); }
   }
 
   return <section className="flex flex-col gap-3 rounded-lg border border-white/20 p-4">
@@ -54,7 +77,7 @@ export default function DuckdbTemporal({ path, selected }: { path: string; selec
     </label>
     <label>Business date
       <select className={field} value={column} disabled={building || discovering || !columns.length}
-        onChange={event => setColumn(event.target.value)}>
+        onChange={event => { setColumn(event.target.value); setResult(undefined); setError(""); }}>
         {columns.map(name => <option value={name} key={name}>{name}</option>)}
       </select>
     </label>
@@ -64,10 +87,15 @@ export default function DuckdbTemporal({ path, selected }: { path: string; selec
       <label>Through <input type="date" className={field} value={end} min={start} disabled={building}
         onChange={event => setEnd(event.target.value)} /></label>
     </div>
+    {graphStatus && <div className="text-sm" aria-label="Graph status">
+      <p>Graph status: {graphStatus.status === "ready" ? "Ready" : graphStatus.status === "pending" ? "Pending" : "Not built"}</p>
+      {graphStatus.status === "ready" && <p>{graphStatus.facts} materialized daily facts{graphStatus.imported_at && <> · Last graph import: {new Date(graphStatus.imported_at).toLocaleString()}</>}</p>}
+    </div>}
+    {statusError && <p role="alert">Graph status unavailable: {statusError}</p>}
     <button className={button} disabled={building || discovering || !chosen || !column || !start || !end || start > end}
-      onClick={() => void build()}>Build daily counts</button>
-    {building && <p role="status">Building temporal graph…</p>}
-    {result && <p role="status">Completed: {result.facts} daily facts.</p>}
+      onClick={() => void build()}>{graphStatus?.status === "ready" ? "Refresh daily counts" : "Build daily counts"}</button>
+    {building && <p role="status">Refreshing temporal graph…</p>}
+    {result && <p role="status">Completed: {result.facts} daily facts refreshed for {result.start} through {result.end} at {new Date(result.refreshed_at).toLocaleString()}.</p>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
