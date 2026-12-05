@@ -21,3 +21,13 @@ Coordinate updates with the normal off-hours job.
 
 The initial table metadata contract displays unknown update time when the source
 does not expose an authoritative table timestamp.
+
+Enable Cognee's native SQL tool calls with `TOOL_CALLS_ENABLED=true` on the
+backend. In Search, choose a DuckDB Dataset and use Live SQL to ask questions
+about the saved tables. Choose Knowledge graph for graph-only retrieval or
+Graph + SQL for both sources. When a document Dataset is selected, the Recall
+mode also offers mixed retrieval using a connected DuckDB Dataset.
+
+The native Recall tool connection name is `duckdb:<dataset UUID>`. The tools
+scope uses that connection's current table selection and returns its executed
+SQL, rows and errors. Decimal results are strings to preserve exact precision.
