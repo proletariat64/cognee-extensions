@@ -45,3 +45,6 @@ materialized facts outside the requested interval. The graph status and
 last graph import are shown separately from source table statistics.
 Use the source statistics or Live SQL for current data outside the graph
 refresh scope.
+
+See the [deployed acceptance report](https://github.com/proletariat64/cognee-extensions/blob/main/docs/duckdb-acceptance.md) for
+the tested browser, SQL, temporal retrieval, refresh and production scenarios.
