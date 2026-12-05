@@ -31,7 +31,7 @@ build:
 release: check build
 
 publish:
-	$(UV) run --no-sync python scripts/publish.py
+	$(UV) run --no-sync python scripts/publish.py "$(TARGET)"
 
 deploy:
 	bash scripts/deploy.sh
