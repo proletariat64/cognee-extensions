@@ -25,7 +25,7 @@ if [[ "$target_platform" != linux/amd64 ]]; then
     echo "This deployment supports the WSL Linux/amd64 Cognee image; found $target_platform" >&2
     exit 1
 fi
-uv pip install --offline --python 3.12 --python-platform x86_64-manylinux_2_28 --target "$build/backend/driver" "duckdb==2.0.0"
+uv pip install --offline --link-mode copy --python 3.12 --python-platform x86_64-manylinux_2_28 --target "$build/backend/driver" "duckdb==2.0.0"
 revision=$(cd "$build/backend"; sha256sum *.whl | sha256sum | cut -c1-16)
 backend="cognee-extensions:deploy-$revision"
 frontend="cognee-ui-extensions:deploy-$revision"
