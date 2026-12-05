@@ -37,7 +37,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "Yuque request failed.";
 }
 
-const button = "cursor-pointer rounded-lg border border-white/20 px-3 py-1.5 text-sm disabled:opacity-40";
+const button = "cursor-pointer rounded-lg border border-white/20 px-3 py-1.5 text-sm text-[var(--color-cognee-fg,#EDECEA)] disabled:opacity-40";
 
 export default function YuqueIntegrationCard() {
   const [opened, setOpened] = useState(false);
@@ -136,62 +136,64 @@ export default function YuqueIntegrationCard() {
         actionLabel={account ? "Manage" : "Connect"}
         onAction={() => { setError(""); setNotice(""); setOpened(true); }} />
       {opened && <ModalShell label="Yuque integration" width={520} onClose={() => { if (!busy) setOpened(false); }}>
-        <h2 className="text-lg font-semibold text-white">Yuque</h2>
-        {connection?.disconnectedBy === "provider" && <p>{authHelp}</p>}
-        {statusError && <p role="alert">{statusError}</p>}
-        {error && <p role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {!account ? (
-          <button className={button} disabled={busy || !connection} onClick={() => void act(async () => {
-            await request("connect", { method: "POST" });
-            setNotice("Connected to the active Yuque CLI session.");
-          })}>Connect using Yuque CLI</button>
-        ) : <>
-          <p>{connection?.accountLabel}</p>
-          <fieldset disabled={busy || !resources} className="grid max-h-64 overflow-auto gap-2">
-            <legend>Knowledge repositories</legend>
-            {!resources && !resourceError && <p>Loading repositories…</p>}
-            {resources?.resources.length === 0 && <p>No accessible repositories.</p>}
-            {resources?.resources.map(repo => (
-                <label key={repo.id} className="flex gap-2 items-start">
-                  <input type="checkbox" checked={selected.includes(repo.id)}
-                    onChange={e => setSelected(e.target.checked ? [...selected, repo.id] : selected.filter(id => id !== repo.id))} />
-                  <span>{repo.name}<small className="block opacity-70">{repo.description}</small></span>
-                </label>
-              ))}
-          </fieldset>
-          {resourceError && <>
-            <p role="alert">{resourceError}</p>
-            <button className={button} disabled={busy} onClick={() => setResourceAttempt(n => n + 1)}>Retry repository list</button>
+        <div className="flex flex-col gap-4 text-[var(--color-cognee-fg,#EDECEA)]">
+          <h2 className="text-lg font-semibold">Yuque</h2>
+          {connection?.disconnectedBy === "provider" && <p>{authHelp}</p>}
+          {statusError && <p role="alert" className="text-[var(--color-cognee-danger-fg,#FF8A8A)]">{statusError}</p>}
+          {error && <p role="alert" className="text-[var(--color-cognee-danger-fg,#FF8A8A)]">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {!account ? (
+            <button className={button} disabled={busy || !connection} onClick={() => void act(async () => {
+              await request("connect", { method: "POST" });
+              setNotice("Connected to the active Yuque CLI session.");
+            })}>Connect using Yuque CLI</button>
+          ) : <>
+            <p>{connection?.accountLabel}</p>
+            <fieldset disabled={busy || !resources} className="grid max-h-64 overflow-auto gap-2">
+              <legend>Knowledge repositories</legend>
+              {!resources && !resourceError && <p>Loading repositories…</p>}
+              {resources?.resources.length === 0 && <p>No accessible repositories.</p>}
+              {resources?.resources.map(repo => (
+                  <label key={repo.id} className="flex gap-2 items-start">
+                    <input type="checkbox" checked={selected.includes(repo.id)}
+                      onChange={e => setSelected(e.target.checked ? [...selected, repo.id] : selected.filter(id => id !== repo.id))} />
+                    <span>{repo.name}<small className="block opacity-70">{repo.description}</small></span>
+                  </label>
+                ))}
+            </fieldset>
+            {resourceError && <>
+              <p role="alert" className="text-[var(--color-cognee-danger-fg,#FF8A8A)]">{resourceError}</p>
+              <button className={button} disabled={busy} onClick={() => setResourceAttempt(n => n + 1)}>Retry repository list</button>
+            </>}
+            {progressError && <p role="alert" className="text-[var(--color-cognee-danger-fg,#FF8A8A)]">Sync progress unavailable. {progressError}</p>}
+            {latest && <p role="status">
+              {latest.state} · {latest.phase}
+              {typeof latest.completed === "number" && " · " + latest.completed + (typeof latest.total === "number" ? "/" + latest.total : "") + " " + (latest.unit ?? "")}
+            </p>}
+            {attention && <p role="alert" className="text-[var(--color-cognee-danger-fg,#FF8A8A)]">Refresh needs attention. Check the CLI session and retry.</p>}
+            {connection?.datasetId && <a className="underline" href={`/datasets/${encodeURIComponent(connection.datasetId)}`}>View in Brain</a>}
+            <div className="flex flex-wrap gap-2">
+              <button className={button} disabled={busy || !resources || !dirty}
+                onClick={() => void act(async () => {
+                  const result = await request<{ selected: string[] }>(accountPath("resources", account), {
+                    method: "PUT", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ resourceIds: selected }),
+                  });
+                  setResources(current => current && ({ ...current, selected: result.selected }));
+                  setNotice("Selection saved.");
+                })}>Save selection</button>
+              <button className={button} disabled={busy || dirty || connection?.syncStatus === "syncing"}
+                onClick={() => void act(async () => {
+                  const result = await request<{ accepted: boolean }>(accountPath("sync", account), { method: "POST" });
+                  setNotice(result.accepted ? "Refresh requested." : "Refresh already running.");
+                })}>Refresh</button>
+              <button className={button} disabled={busy} onClick={() => void act(async () => {
+                await request(accountPath("connection", account), { method: "DELETE" });
+                setNotice("Disconnected from Yuque.");
+              })}>Disconnect</button>
+            </div>
           </>}
-          {progressError && <p role="alert">Sync progress unavailable. {progressError}</p>}
-          {latest && <p role="status">
-            {latest.state} · {latest.phase}
-            {typeof latest.completed === "number" && " · " + latest.completed + (typeof latest.total === "number" ? "/" + latest.total : "") + " " + (latest.unit ?? "")}
-          </p>}
-          {attention && <p role="alert">Refresh needs attention. Check the CLI session and retry.</p>}
-          {connection?.datasetId && <a className="underline" href={`/datasets/${encodeURIComponent(connection.datasetId)}`}>View in Brain</a>}
-          <div className="flex flex-wrap gap-2">
-            <button className={button} disabled={busy || !resources || !dirty}
-              onClick={() => void act(async () => {
-                const result = await request<{ selected: string[] }>(accountPath("resources", account), {
-                  method: "PUT", headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ resourceIds: selected }),
-                });
-                setResources(current => current && ({ ...current, selected: result.selected }));
-                setNotice("Selection saved.");
-              })}>Save selection</button>
-            <button className={button} disabled={busy || dirty || connection?.syncStatus === "syncing"}
-              onClick={() => void act(async () => {
-                const result = await request<{ accepted: boolean }>(accountPath("sync", account), { method: "POST" });
-                setNotice(result.accepted ? "Refresh requested." : "Refresh already running.");
-              })}>Refresh</button>
-            <button className={button} disabled={busy} onClick={() => void act(async () => {
-              await request(accountPath("connection", account), { method: "DELETE" });
-              setNotice("Disconnected from Yuque.");
-            })}>Disconnect</button>
-          </div>
-        </>}
+        </div>
       </ModalShell>}
     </>
   );
