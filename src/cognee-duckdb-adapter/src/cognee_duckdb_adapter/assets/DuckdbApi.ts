@@ -11,4 +11,3 @@ export async function request<T>(path: string, method = "GET", body?: object): P
   });
   return response.json();
 }
-
