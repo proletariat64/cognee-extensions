@@ -1,0 +1,107 @@
+diff -ru a/cognee/modules/tools/connections.py b/cognee/modules/tools/connections.py
+--- a/cognee/modules/tools/connections.py
++++ b/cognee/modules/tools/connections.py
+@@ -118,6 +118,8 @@
+     """
+     if not name or not name.strip():
+         raise ToolError("Tool connection name must be a non-empty string")
++    if name.startswith("duckdb:"):
++        raise ToolError("DuckDB connections are managed by their Dataset.")
+     resolved_provider = provider or infer_provider(connection_string)
+     if resolved_provider not in _SUPPORTED_PROVIDERS:
+         raise ToolError(
+@@ -193,6 +195,10 @@
+                 "origin": "env",
+             }
+         )
++    from cognee_duckdb_adapter.tools import list_connections
++
++    connections = [item for item in connections if not item["name"].startswith("duckdb:")]
++    connections.extend(await list_connections(user_id))
+     return connections
+
+
+@@ -202,6 +208,11 @@
+     Call only at query-execution time. Fails closed with
+     :class:`ToolConnectionNotFoundError` for unknown or non-owned names.
+     """
++    if name.startswith("duckdb:"):
++        from cognee_duckdb_adapter.tools import get_connection
++
++        return await get_connection(user_id, name)
++
+     await _ensure_table()
+     engine = get_relational_engine()
+     async with engine.get_async_session() as session:
+diff -ru a/cognee/modules/tools/text_to_sql/engine.py b/cognee/modules/tools/text_to_sql/engine.py
+--- a/cognee/modules/tools/text_to_sql/engine.py
++++ b/cognee/modules/tools/text_to_sql/engine.py
+@@ -7,7 +7,9 @@
+ empty list.
+ """
+
++import asyncio
+ from dataclasses import dataclass, field
++from pathlib import Path
+ from typing import Any
+ from uuid import UUID
+
+@@ -112,23 +114,33 @@
+     connection = await get_tool_connection(user_id, connection_name)
+     max_rows = connection.get("max_rows") or config.text_to_sql_max_rows
+
+-    engine = get_external_sql_engine(
+-        connection["connection_string"],
+-        connection["provider"],
+-        config.text_to_sql_statement_timeout_ms,
+-    )
+-    dialect = engine.dialect.name
++    is_duckdb = connection["provider"] == "duckdb"
++    if is_duckdb:
++        from cognee_duckdb_adapter.query import DuckdbQuery
++
++        engine = DuckdbQuery(Path(connection["connection_string"]), tuple(connection["allowed_tables"]))
++        dialect = "duckdb"
++    else:
++        engine = get_external_sql_engine(
++            connection["connection_string"],
++            connection["provider"],
++            config.text_to_sql_statement_timeout_ms,
++        )
++        dialect = engine.dialect.name
+
+     result = TextToSqlResult(
+         connection=connection_name, dialect=dialect, question=question, success=False
+     )
+
+     try:
+-        schema = await introspect_schema(
+-            engine,
+-            allowed_tables=connection.get("allowed_tables"),
+-            max_tables=config.text_to_sql_max_schema_tables,
+-        )
++        if is_duckdb:
++            schema = await asyncio.to_thread(engine.schema, config.text_to_sql_max_schema_tables)
++        else:
++            schema = await introspect_schema(
++                engine,
++                allowed_tables=connection.get("allowed_tables"),
++                max_tables=config.text_to_sql_max_schema_tables,
++            )
+     except Exception as error:
+         logger.exception("Schema introspection failed for '%s'", connection_name)
+         result.error = f"Could not read the database schema: {error}"
+@@ -158,7 +170,12 @@
+
+         result.sql = sql
+         try:
+-            rows, truncated = await execute_readonly(engine, sql, max_rows)
++            if is_duckdb:
++                rows, truncated = await asyncio.to_thread(
++                    engine.execute, sql, max_rows, config.text_to_sql_statement_timeout_ms
++                )
++            else:
++                rows, truncated = await execute_readonly(engine, sql, max_rows)
+         except Exception as error:
+             previous_attempts += f"Query: {sql} -> Executed with error: {error}\n"
+             logger.warning("SQL execution failed on attempt %d: %s", attempt, error, exc_info=True)

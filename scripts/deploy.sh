@@ -30,6 +30,7 @@ COPY *.whl /tmp/
 COPY driver/ /app/.venv/lib/python3.12/site-packages/
 RUN /usr/local/bin/pip --python /app/.venv install --no-index --no-deps /tmp/cognee_yuque_connector-*.whl /tmp/cognee_duckdb_adapter-*.whl \
  && /app/.venv/bin/python -m cognee_yuque_connector.install_backend /app \
+ && /app/.venv/bin/python -m cognee_duckdb_adapter.install_backend /app \
  && printf '%s\n' 'from cognee_yuque_connector.asgi import app' 'from cognee_duckdb_adapter.host import install' 'install(app)' > /app/extensions_asgi.py \
  && grep -q 'cognee.api.client:app' /app/entrypoint.sh \
  && sed -i 's/cognee.api.client:app/extensions_asgi:app/g' /app/entrypoint.sh
@@ -40,6 +41,7 @@ docker build --pull=false --build-arg "BACKEND_IMAGE=$backend_base" -t "$backend
 git -C "$upstream" archive "$pinned" cognee-frontend | tar -x -C "$build"
 uv run --no-sync python -m cognee_yuque_connector.install_frontend "$build/cognee-frontend"
 uv run --no-sync python -m cognee_duckdb_adapter.install_frontend "$build/cognee-frontend"
+uv run --no-sync python -m cognee_duckdb_adapter.install_search_frontend "$build/cognee-frontend"
 (
     cd "$build/cognee-frontend"
     if [[ -z "${NEXT_FONT_GOOGLE_MOCKED_RESPONSES:-}" && -f "$(dirname "$compose")/fonts.cjs" ]]; then
