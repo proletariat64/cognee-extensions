@@ -56,8 +56,9 @@ def install(root: Path) -> None:
                 raise ValueError(f"Unsupported Cognee frontend: {file}")
             content = content.replace(old, new)
         outputs[file] = content
-    with target.open("x") as file:
-        file.write((ASSETS / "DuckdbSource.tsx").read_text())
+    for name in ("DuckdbSource.tsx", "DuckdbApi.ts", "DuckdbTemporal.tsx"):
+        with target.with_name(name).open("x") as file:
+            file.write((ASSETS / name).read_text())
     for file, content in outputs.items():
         file.write_text(content)
 

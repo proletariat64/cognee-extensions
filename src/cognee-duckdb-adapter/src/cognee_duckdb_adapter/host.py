@@ -176,3 +176,7 @@ def install(app: FastAPI) -> None:
     async def update(dataset_id: UUID, request: TablesRequest, user: CurrentUser):
         selection = await get_selection(user, dataset_id)
         return await _save(user, str(selection.source), request.tables, dataset_id)
+
+    from .temporal_host import install as install_temporal
+
+    install_temporal(app)

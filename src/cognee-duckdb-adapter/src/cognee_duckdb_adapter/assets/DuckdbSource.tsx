@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import localFetch from "@/modules/instances/localFetch";
+import { request, button, message } from "./DuckdbApi";
+import DuckdbTemporal from "./DuckdbTemporal";
 import { HttpError } from "@/services/http/errors";
 import ModalShell from "@/ui/elements/ModalShell";
 import SdkSourceCard from "@/app/(app)/integrations/partials/SdkSourceCard";
@@ -25,17 +26,6 @@ export interface Connection {
 }
 
 const api = "/v1/integrations/duckdb";
-export const button = "rounded-lg border border-white/20 px-3 py-2 text-sm text-[var(--color-cognee-fg,#EDECEA)] disabled:opacity-40";
-export const message = (error: unknown) => error instanceof Error ? error.message : "DuckDB request failed.";
-
-export async function request<T>(path: string, method = "GET", body?: object): Promise<T> {
-  const response = await localFetch(path, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return response.json();
-}
 
 export function TableSelection({ connection, selected, onChange }: {
   connection: Connection;
@@ -161,6 +151,7 @@ export function DuckdbDatasetPanel({ datasetId, fallback }: {datasetId: string; 
         <p className="break-all text-sm">{connection.source}</p>
         <TableSelection connection={connection} selected={selected} onChange={setSelected} />
         <button className={button} disabled={busy} onClick={() => void save()}>Save tables</button>
+        <DuckdbTemporal path={path + "/temporal"} selected={connection.selected} />
       </>}
       <button className={button} disabled={busy} onClick={() => void load()}>Refresh statistics</button>
       {busy && <p role="status">Loading…</p>}
